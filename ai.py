@@ -8,6 +8,8 @@ from core.database import (
     search_articles,
     statistics,
     retrieval_backend,
+    search_concepts,
+    get_concept,
 )
 
 from core.learning_controller import (
@@ -40,6 +42,59 @@ def ask(question):
         print(article["content"][:1800])
         print("-" * 45)
 
+
+
+def show_concept(query):
+    """Menampilkan konsep beserta seluruh bukti dan sumbernya."""
+    results = search_concepts(query, limit=10)
+
+    if not results:
+        print("[UNKNOWN] Konsep belum ditemukan.")
+        return
+
+    exact = [item for item in results if item["score"] >= 95]
+    if len(exact) == 1:
+        results = exact
+
+    if len(results) > 1:
+        print("\n===== HASIL PENCARIAN KONSEP =====")
+        for index, item in enumerate(results, 1):
+            print(
+                f"{index}. {item['name']} "
+                f"(bukti: {item['evidence_count']})"
+            )
+
+    for item in results:
+        detail = get_concept(item["id"])
+        if detail is None:
+            continue
+
+        print("\n" + "=" * 48)
+        print("KONSEP:", detail["name"])
+        print("ALIAS:", ", ".join(detail["aliases"]) or "-")
+        print("JUMLAH BUKTI:", detail["evidence_count"])
+
+        for index, evidence in enumerate(detail["evidence"], 1):
+            print(f"\nBUKTI {index}")
+            print("Definisi:", evidence["definition"])
+            print("Status:", evidence["status"])
+            print("Confidence:", evidence["confidence"])
+            print("Sumber:", evidence["source_title"])
+            print("Penyedia:", evidence["source_name"])
+            print("URL:", evidence["source_url"] or "-")
+            print("Kutipan:", evidence["evidence_text"])
+
+        print("=" * 48)
+
+        statuses = {
+            evidence["status"]
+            for evidence in detail["evidence"]
+        }
+        if "verified" not in statuses:
+            print(
+                "[CATATAN] Definisi belum memiliki bukti "
+                "berstatus verified."
+            )
 
 def main():
     parser = argparse.ArgumentParser(
@@ -76,6 +131,12 @@ def main():
         "--ask",
         metavar="PERTANYAAN",
         help="Mencari jawaban dari pengetahuan lokal"
+    )
+
+    commands.add_argument(
+        "--concept",
+        metavar="NAMA",
+        help="Mencari konsep dan membaca bukti definisinya"
     )
 
     commands.add_argument(
@@ -131,6 +192,9 @@ def main():
 
         elif args.ask is not None:
             ask(args.ask)
+
+        elif args.concept is not None:
+            show_concept(args.concept)
 
         elif args.auto_learn:
             run_auto_learning(

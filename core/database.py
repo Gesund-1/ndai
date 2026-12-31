@@ -838,15 +838,18 @@ def migrate_legacy_articles():
     }
 
 
+
+
 def search_concepts(query, limit=10):
     """
-    Mencari konsep berdasarkan nama, alias, dan definisi.
-    Hanya membaca database; tidak mengubah data.
+    Pencarian konsep berdasarkan nama, alias, dan definisi.
+    Mengutamakan kecocokan nama dan menghindari kecocokan
+    sebagian kata yang tidak relevan.
     """
     if not isinstance(query, str):
         raise TypeError("query harus berupa string.")
 
-    if not isinstance(limit, int) or limit < 1:
+    if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
         raise ValueError("limit harus berupa integer positif.")
 
     normalized_query = _normalize_knowledge_name(query)
@@ -884,47 +887,57 @@ def search_concepts(query, limit=10):
             """, (concept["id"],)).fetchall()
 
             names = [concept["normalized_name"]]
-            names.extend(item["normalized_alias"] for item in aliases)
-
-            normalized_definitions = [
-                _normalize_knowledge_name(item["definition"])
-                for item in definitions
-            ]
+            names.extend(
+                item["normalized_alias"] for item in aliases
+            )
 
             score = 0
 
+            # Prioritas tertinggi: nama utama atau alias persis.
             if normalized_query == concept["normalized_name"]:
                 score = 100
             elif normalized_query in names:
                 score = 95
+
+            # Kecocokan awalan nama atau alias.
             elif any(
                 name.startswith(normalized_query)
                 for name in names
             ):
                 score = 80
+
+            # Kecocokan sebagian nama atau alias.
             elif any(
                 normalized_query in name
                 for name in names
             ):
                 score = 70
-            else:
-                searchable = names + normalized_definitions
-                matched_terms = sum(
-                    1 for term in query_terms
-                    if any(term in value for value in searchable)
-                )
 
-                if matched_terms == len(query_terms):
-                    score = 60
-                elif matched_terms:
-                    score = 20 + matched_terms
+            else:
+                # Definisi hanya cocok jika seluruh frasa query
+                # ditemukan dalam satu definisi yang sama.
+                for item in definitions:
+                    definition = _normalize_knowledge_name(
+                        item["definition"]
+                    )
+
+                    if len(query_terms) == 1:
+                        matched = query_terms[0] in definition
+                    else:
+                        matched = normalized_query in definition
+
+                    if matched:
+                        score = 50
+                        break
 
             if score:
                 results.append({
                     "id": concept["id"],
                     "name": concept["canonical_name"],
                     "evidence_count": concept["evidence_count"],
-                    "aliases": [item["alias"] for item in aliases],
+                    "aliases": [
+                        item["alias"] for item in aliases
+                    ],
                     "score": score,
                 })
 
@@ -937,7 +950,6 @@ def search_concepts(query, limit=10):
     )
 
     return results[:limit]
-
 
 def get_concept(name):
     """
