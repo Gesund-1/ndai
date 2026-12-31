@@ -11,6 +11,7 @@ from core.database import (
     retrieval_backend,
     search_concepts,
     get_concept,
+    search_related_concepts,
 )
 
 from core.learning_controller import (
@@ -178,6 +179,54 @@ def ask(question):
             results = [
                 item[2] for item in ranked_candidates[:3]
             ]
+
+    # Perluasan hasil hanya melalui relasi konsep terverifikasi.
+    if len(results) < 3:
+        concept_results = search_concepts(topic, limit=10)
+        exact_matches = [
+            item for item in concept_results
+            if item["score"] >= 95
+        ]
+
+        if len(exact_matches) == 1:
+            concept = exact_matches[0]
+            related = search_related_concepts(
+                concept["id"],
+                min_confidence=0.70,
+                limit=5,
+            )
+
+            if related:
+                print(
+                    "[RETRIEVAL] Perluasan melalui "
+                    "relasi konsep terverifikasi"
+                )
+
+                existing_titles = {
+                    article["title"].casefold()
+                    for article in results
+                }
+
+                for relation in related:
+                    related_articles = search_articles(
+                        relation["name"],
+                        limit=3,
+                    )
+
+                    for article in related_articles:
+                        title_key = article["title"].casefold()
+
+                        if title_key in existing_titles:
+                            continue
+
+                        results.append(article)
+                        existing_titles.add(title_key)
+
+                        if len(results) >= 3:
+                            break
+
+                    if len(results) >= 3:
+                        break
 
     print(f"[RETRIEVAL] Backend: {retrieval_backend()}")
 

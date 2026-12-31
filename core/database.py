@@ -819,6 +819,95 @@ def save_concept_relation(
         return cursor.lastrowid
 
 
+
+def search_related_concepts(
+    concept_id,
+    min_confidence=0.70,
+    limit=5,
+):
+    """
+    Mencari konsep terkait melalui relasi yang memiliki
+    bukti berstatus verified dan confidence mencukupi.
+
+    Relasi dapat dibaca dari kedua arah.
+    Data kandidat tidak pernah digunakan.
+    """
+    if (
+        not isinstance(concept_id, int)
+        or isinstance(concept_id, bool)
+        or concept_id < 1
+    ):
+        raise ValueError("concept_id harus berupa integer positif.")
+
+    if not isinstance(min_confidence, (int, float)):
+        raise TypeError("min_confidence harus berupa angka.")
+
+    if not 0.0 <= min_confidence <= 1.0:
+        raise ValueError("min_confidence harus antara 0 dan 1.")
+
+    if (
+        not isinstance(limit, int)
+        or isinstance(limit, bool)
+        or limit < 1
+    ):
+        raise ValueError("limit harus berupa integer positif.")
+
+    with connect() as db:
+        concept = db.execute("""
+            SELECT id
+            FROM concepts
+            WHERE id = ?
+        """, (concept_id,)).fetchone()
+
+        if concept is None:
+            raise ValueError("Konsep tidak ditemukan.")
+
+        rows = db.execute("""
+            SELECT
+                CASE
+                    WHEN r.source_concept_id = ?
+                    THEN target.id
+                    ELSE source.id
+                END AS id,
+                CASE
+                    WHEN r.source_concept_id = ?
+                    THEN target.canonical_name
+                    ELSE source.canonical_name
+                END AS name,
+                r.relation_type,
+                r.confidence,
+                r.evidence_id,
+                e.definition,
+                e.evidence_text
+            FROM concept_relations r
+            JOIN concepts source
+                ON source.id = r.source_concept_id
+            JOIN concepts target
+                ON target.id = r.target_concept_id
+            JOIN concept_evidence e
+                ON e.id = r.evidence_id
+            WHERE (
+                r.source_concept_id = ?
+                OR r.target_concept_id = ?
+            )
+              AND e.status = 'verified'
+              AND r.confidence >= ?
+            ORDER BY
+                r.confidence DESC,
+                name COLLATE NOCASE
+            LIMIT ?
+        """, (
+            concept_id,
+            concept_id,
+            concept_id,
+            concept_id,
+            float(min_confidence),
+            limit,
+        )).fetchall()
+
+    return [dict(row) for row in rows]
+
+
 def migrate_legacy_articles():
     """
     Menyalin artikel lama ke knowledge_documents.
