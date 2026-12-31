@@ -251,7 +251,7 @@ def choose_next_topic():
 
 
 def learn_topic(topic, limit=3):
-    print(f"\\n[SUNDAI] Siklus belajar: {topic}")
+    print(f"\\n[SundAI] Siklus belajar: {topic}")
 
     results = search(topic, limit)
     saved = 0
@@ -348,7 +348,7 @@ def run_auto_learning(cycles=1, limit=3):
     total_saved = 0
     total_rejected = 0
 
-    print("\\n===== SUNDAI AUTO LEARNING =====")
+    print("\\n===== SundAI AUTO LEARNING =====")
     print("Jumlah siklus :", cycles)
     print("Batas artikel :", limit)
 

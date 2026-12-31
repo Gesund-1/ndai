@@ -1,4 +1,4 @@
-"""Python binding untuk mesin retrieval C++ SundAi."""
+"""Python binding untuk mesin retrieval C++ SundAI."""
 
 import ctypes
 from pathlib import Path

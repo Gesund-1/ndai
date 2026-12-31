@@ -90,7 +90,7 @@ PAGE = r"""
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SundAi Data Center</title>
+<title>SundAI Data Center</title>
 <style>
 :root {
     color-scheme: dark;
@@ -212,7 +212,7 @@ td pre {
 </head>
 <body>
 <header>
-    <h1>SundAi Data Center</h1>
+    <h1>SundAI Data Center</h1>
     <p>Database lokal · Read-only · Port 5000</p>
 </header>
 <main>
@@ -380,7 +380,7 @@ async function showFiles() {
     currentData = null;
     document.getElementById("title").textContent = "File folder data";
     document.getElementById("description").textContent =
-        "Daftar file di folder data SundAi";
+        "Daftar file di folder data SundAI";
     document.getElementById("filter").value = "";
 
     try {
@@ -531,7 +531,7 @@ def serve_dashboard():
     server = ThreadingHTTPServer((HOST, PORT), DashboardHandler)
 
     print("=" * 45)
-    print("SUNDAI DATA CENTER")
+    print("SundAI DATA CENTER")
     print("Database :", DATABASE)
     print("Alamat   : http://127.0.0.1:5000")
     print("Mode     : READ ONLY")

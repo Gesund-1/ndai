@@ -1,4 +1,4 @@
-# SundAi
+# SundAI
 
 Lightweight Autonomous Self-Learning AI.
 

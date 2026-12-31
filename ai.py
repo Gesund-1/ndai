@@ -32,7 +32,7 @@ def ask(question):
         print('Gunakan: python ai.py --learn "topik"')
         return
 
-    print("\n[SUNDAI] Hasil pengetahuan lokal:\n")
+    print("\n[SundAI] Hasil pengetahuan lokal:\n")
 
     for article in results:
         print(f"SUMBER: {article['title']}")
@@ -43,7 +43,7 @@ def ask(question):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="SundAi Self-Learning AI"
+        description="SundAI Self-Learning AI"
     )
 
     commands = parser.add_mutually_exclusive_group(required=True)
@@ -107,7 +107,7 @@ def main():
 
         elif args.status:
             stats = statistics()
-            print("===== SUNDAI STATUS =====")
+            print("===== SundAI STATUS =====")
             print("Articles       :", stats["articles"])
             print("Learning events:", stats["learning_events"])
             print("Rejected       :", stats["rejected_articles"])
