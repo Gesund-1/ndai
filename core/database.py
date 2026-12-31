@@ -168,3 +168,18 @@ def statistics():
         "articles": articles,
         "learning_events": events
     }
+
+
+def learning_topic_counts():
+    """Mengambil jumlah percobaan belajar untuk setiap topik."""
+    with connect() as db:
+        rows = db.execute("""
+            SELECT topic, COUNT(*) AS attempts
+            FROM learning_events
+            GROUP BY topic
+        """).fetchall()
+
+    return {
+        row["topic"]: row["attempts"]
+        for row in rows
+    }

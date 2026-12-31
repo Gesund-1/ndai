@@ -7,9 +7,10 @@ from core.database import (
     record_learning,
     search_articles,
     statistics,
-    retrieval_backend
+    retrieval_backend,
 )
 
+from core.learning_controller import run_auto_learning
 from internet.wikipedia import search, fetch_article
 
 
@@ -90,11 +91,24 @@ def main():
         help="Mencari jawaban dari pengetahuan lokal"
     )
 
+    commands.add_argument(
+        "--auto-learn",
+        action="store_true",
+        help="Belajar otomatis mengikuti kurikulum"
+    )
+
     parser.add_argument(
         "--limit",
         type=int,
         default=3,
-        help="Jumlah artikel yang dipelajari (1-10)"
+        help="Jumlah artikel per topik (1-10)"
+    )
+
+    parser.add_argument(
+        "--cycles",
+        type=int,
+        default=1,
+        help="Jumlah siklus belajar otomatis (1-10)"
     )
 
     args = parser.parse_args()
@@ -108,7 +122,7 @@ def main():
             print("Learning events:", stats["learning_events"])
 
         elif args.search is not None:
-            results = search(args.search)
+            results = search(args.search, args.limit)
 
             if not results:
                 print("[INFO] Tidak ditemukan artikel.")
@@ -119,13 +133,19 @@ def main():
                     print()
 
         elif args.learn is not None:
-            if args.limit < 1 or args.limit > 10:
+            if not 1 <= args.limit <= 10:
                 raise ValueError("Limit harus 1 sampai 10.")
 
             learn(args.learn, args.limit)
 
         elif args.ask is not None:
             ask(args.ask)
+
+        elif args.auto_learn:
+            run_auto_learning(
+                cycles=args.cycles,
+                limit=args.limit,
+            )
 
     except Exception as error:
         print(f"[ERROR] {type(error).__name__}: {error}")
