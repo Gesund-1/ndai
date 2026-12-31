@@ -199,6 +199,38 @@ def valid_concept_name(name):
     return True
 
 
+def normalize_concept_name(raw_name):
+    """
+    Memisahkan nama utama dan alias sederhana.
+    Bukti asli tetap disimpan tanpa perubahan.
+    """
+    name = clean_sentence(raw_name)
+    aliases = []
+
+    # Hapus keterangan bahasa, bukan keterangan bidang.
+    name = re.sub(
+        r"\s*\(bahasa [^)]+\)",
+        "",
+        name,
+        flags=re.IGNORECASE,
+    )
+
+    # Pisahkan alias yang diperkenalkan dengan kata "atau".
+    match = re.search(
+        r"\s+atau\s+([^()]+)$",
+        name,
+        flags=re.IGNORECASE,
+    )
+
+    if match:
+        alias = clean_sentence(match.group(1)).strip(" ,:;.-")
+        if alias:
+            aliases.append(alias)
+        name = name[:match.start()].strip()
+
+    return name.strip(" ,:;.-"), aliases
+
+
 def valid_definition(definition):
     definition = clean_sentence(definition).casefold()
 
@@ -253,9 +285,9 @@ def extract_concepts(content, limit=30):
             if not match:
                 continue
 
-            name = clean_sentence(
+            name, aliases = normalize_concept_name(
                 match.group(1)
-            ).strip(" ,:;.-")
+            )
 
             definition = clean_sentence(
                 match.group(2)
@@ -280,6 +312,7 @@ def extract_concepts(content, limit=30):
 
             results.append({
                 "name": name,
+                "aliases": aliases,
                 "definition": definition,
                 "evidence": sentence,
             })
