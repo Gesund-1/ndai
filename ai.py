@@ -1,6 +1,8 @@
 import argparse
 import sys
 
+from core.data_dashboard import serve_dashboard
+
 from core.database import (
     initialize,
     save_article,
@@ -121,6 +123,12 @@ def main():
     )
 
     commands.add_argument(
+        "--data",
+        action="store_true",
+        help="Membuka dashboard seluruh isi database"
+    )
+
+    commands.add_argument(
         "--search",
         metavar="TOPIK",
         help="Mencari artikel Wikipedia"
@@ -162,7 +170,10 @@ def main():
     initialize()
 
     try:
-        if args.status:
+        if args.data:
+            serve_dashboard()
+
+        elif args.status:
             stats = statistics()
             print("===== SUNDAI STATUS =====")
             print("Articles       :", stats["articles"])
