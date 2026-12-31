@@ -10,35 +10,82 @@ from core.database import (
     retrieval_backend,
 )
 
-from core.learning_controller import run_auto_learning
+from core.learning_controller import (
+    run_auto_learning,
+    relevance_details,
+)
 from internet.wikipedia import search, fetch_article
 
 
 def learn(topic, limit=3):
-    print(f"\n[SUNDAI] Mempelajari: {topic}")
+    print(f"\\n[SUNDAI] Mempelajari: {topic}")
 
     results = search(topic, limit)
     saved = 0
+    rejected = 0
 
     if not results:
         print("[INFO] Tidak ditemukan artikel.")
-        record_learning(topic, 0)
+        record_learning(topic, 0, 0)
         return
 
     for item in results:
-        print(f"[FETCH] {item['title']}")
+        title = item.get("title", "Tanpa judul")
+        snippet = item.get("snippet", "")
+        page_id = item.get("pageid")
 
-        article = fetch_article(item["pageid"])
+        preview = relevance_details(
+            topic,
+            title=title,
+            snippet=snippet,
+        )
 
-        if article:
-            save_article(article)
-            saved += 1
-            print(f"[SAVED] {article['title']}")
-        else:
-            print(f"[SKIP] Artikel kosong: {item['title']}")
+        print(f"\\n[CHECK] {title}")
+        print(
+            "[PREVIEW]",
+            "RELEVAN" if preview["relevant"]
+            else "PERLU PEMERIKSAAN"
+        )
 
-    record_learning(topic, saved)
-    print(f"\n[LEARN] Berhasil menyimpan {saved} artikel.")
+        if not page_id:
+            rejected += 1
+            print("[REJECT] ID artikel tidak tersedia.")
+            continue
+
+        article = fetch_article(page_id)
+
+        if not article:
+            rejected += 1
+            print("[REJECT] Isi artikel tidak tersedia.")
+            continue
+
+        details = relevance_details(
+            topic,
+            title=article["title"],
+            snippet=snippet,
+            content=article["content"],
+        )
+
+        if not details["relevant"]:
+            rejected += 1
+            print(
+                f"[REJECT] Tidak relevan: "
+                f"{article['title']}"
+            )
+            continue
+
+        save_article(article)
+        saved += 1
+
+        print(
+            f"[SAVED] {article['title']} "
+            f"(skor: {details['score']})"
+        )
+
+    record_learning(topic, saved, rejected)
+
+    print(f"\\n[LEARN] Artikel disimpan : {saved}")
+    print(f"[FILTER] Artikel ditolak : {rejected}")
 
 
 def ask(question):
