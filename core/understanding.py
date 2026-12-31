@@ -380,3 +380,77 @@ def classify_question(question):
                 return intent
 
     return "general"
+
+
+def extract_question_topic(question):
+    """Mengambil inti topik dari pertanyaan tanpa membuang kata pembeda."""
+    import re
+
+    if not isinstance(question, str):
+        return ""
+
+    value = question.casefold().strip()
+    value = re.sub(r"[?!.,:;]+", " ", value)
+    value = re.sub(r"\s+", " ", value).strip()
+
+    # Frasa awalan diurutkan dari yang paling spesifik.
+    prefixes = (
+        "apa yang dimaksud dengan ",
+        "apa yang dimaksud ",
+        "bagaimana langkah langkah ",
+        "bagaimana langkah-langkah ",
+        "bagaimana cara ",
+        "apa perbedaan ",
+        "apa kegunaan ",
+        "apa manfaat ",
+        "apa fungsi ",
+        "apa tujuan ",
+        "apa alasan ",
+        "beda antara ",
+        "perbedaan ",
+        "bandingkan ",
+        "berikan contoh ",
+        "beri contoh ",
+        "jelaskan tentang ",
+        "terangkan tentang ",
+        "bagaimana ",
+        "mengapa ",
+        "kenapa ",
+        "jelaskan ",
+        "terangkan ",
+        "apa itu ",
+        "apakah ",
+        "definisi ",
+        "pengertian ",
+        "contoh ",
+        "misalnya ",
+        "kegunaan ",
+        "manfaat ",
+        "fungsi ",
+        "tujuan ",
+        "alasan ",
+        "penyebab ",
+        "cara ",
+        "langkah-langkah ",
+        "langkah langkah ",
+        "tahapan ",
+        "metode ",
+        "prosedur ",
+    )
+
+    for prefix in prefixes:
+        if value.startswith(prefix):
+            value = value[len(prefix):].strip()
+            break
+
+    # Hilangkan kata penghubung yang tidak membawa topik.
+    value = re.sub(r"\b(?:dan|atau)\b", " ", value)
+
+    # Kata "penting" pada pertanyaan alasan merupakan bingkai
+    # pertanyaan, bukan inti topik.
+    value = re.sub(r"\bpenting\b$", "", value).strip()
+
+    value = re.sub(r"\s+", " ", value)
+    value = re.sub(r"^[\"'`]+|[\"'`]+$", "", value)
+
+    return value.strip()
