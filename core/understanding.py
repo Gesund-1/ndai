@@ -120,6 +120,12 @@ DEFINITION_STARTS = (
     "aturan yang ",
 )
 
+GENERIC_DEFINITION_STARTS = (
+    "satu di antara ",
+    "inti dari ",
+)
+
+
 INVALID_DEFINITION_STARTS = (
     "sebagai contoh",
     "contohnya",
@@ -238,6 +244,9 @@ def valid_definition(definition):
         return False
 
     if definition.startswith(INVALID_DEFINITION_STARTS):
+        return False
+
+    if definition.startswith(GENERIC_DEFINITION_STARTS):
         return False
 
     if not definition.startswith(DEFINITION_STARTS):
