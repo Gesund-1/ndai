@@ -299,38 +299,70 @@ def _search_tokens(value):
     ]
 
 
-def _python_search(query, rows, limit):
-    words = set(_search_tokens(query))
 
-    if not words:
-        return []
+def _rank_search_results(query_tokens, rows, scores=None, limit=5):
+    """Urutkan hasil berdasarkan kecocokan judul, isi, lalu BM25."""
+    query_set = set(query_tokens)
+    multiple_terms = len(query_set) > 1
+    ranked = []
 
-    results = []
-
-    for row in rows:
+    for index, row in enumerate(rows):
         title_tokens = set(_search_tokens(row["title"]))
         content_tokens = set(_search_tokens(row["content"]))
 
-        title_matches = words & title_tokens
-        content_matches = words & content_tokens
+        title_matches = query_set & title_tokens
+        content_matches = query_set & content_tokens
+
+        # Query multi-kata harus memiliki minimal satu kecocokan judul.
+        # Query satu kata boleh cocok pada judul atau isi.
+        if multiple_terms and not title_matches:
+            continue
 
         if not title_matches and not content_matches:
             continue
 
-        score = len(title_matches) * 3
-        score += sum(
-            len(re.findall(
-                rf"(?<!\w){re.escape(word)}(?!\w)",
-                row["content"].casefold()
-            ))
-            for word in words
+        if scores is not None:
+            relevance_score = scores[index]
+        else:
+            relevance_score = sum(
+                content_tokens.count(word)
+                if isinstance(content_tokens, list) else
+                row["content"].casefold().split().count(word)
+                for word in query_set
+            )
+
+        ranked.append((
+            len(title_matches),
+            len(content_matches),
+            relevance_score,
+            index,
+            row,
+        ))
+
+    ranked.sort(
+        key=lambda item: (
+            -item[0],
+            -item[1],
+            -item[2],
+            item[3],
         )
+    )
 
-        if score > 0:
-            results.append((score, row))
+    return [item[4] for item in ranked[:limit]]
 
-    results.sort(key=lambda item: item[0], reverse=True)
-    return [row for _, row in results[:limit]]
+
+def _python_search(query, rows, limit):
+    query_tokens = _search_tokens(query)
+
+    if not query_tokens:
+        return []
+
+    return _rank_search_results(
+        query_tokens,
+        rows,
+        scores=None,
+        limit=limit,
+    )
 
 
 def search_articles(query, limit=5):
@@ -371,27 +403,14 @@ def search_articles(query, limit=5):
             if scores is None or len(scores) != len(rows):
                 raise RuntimeError("Jumlah skor native tidak sesuai.")
 
-            ranked = []
-
-            for index, row in enumerate(rows):
-                if scores[index] <= 0:
-                    continue
-
-                title_tokens = set(_search_tokens(row["title"]))
-                content_tokens = set(_search_tokens(row["content"]))
-
-                # Hasil harus memiliki kecocokan kata inti.
-                if not (set(query_tokens) & (title_tokens | content_tokens)):
-                    continue
-
-                ranked.append((scores[index], index, row))
-
-            ranked.sort(key=lambda item: (-item[0], item[1]))
             _LAST_SEARCH_BACKEND = "cpp-bm25"
 
-            return [
-                row for _, _, row in ranked[:limit]
-            ]
+            return _rank_search_results(
+                query_tokens,
+                rows,
+                scores=scores,
+                limit=limit,
+            )
 
         except Exception as error:
             print(f"[WARNING] C++ retrieval gagal: {error}")

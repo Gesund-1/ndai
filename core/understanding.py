@@ -332,3 +332,51 @@ def extract_concepts(content, limit=30):
             break
 
     return results
+
+
+# Klasifikasi maksud pertanyaan pengguna.
+# Fungsi ini murni: tidak mengakses atau mengubah database.
+QUESTION_INTENTS = (
+    ("comparison", (
+        r"\b(perbedaan|beda antara|bandingkan|dibandingkan|persamaan)\b",
+    )),
+    ("example", (
+        r"\b(contoh|misalnya|berikan ilustrasi)\b",
+    )),
+    ("method", (
+        r"\b(bagaimana cara|cara melakukan|langkah|tahapan|prosedur|metode|tips)\b",
+    )),
+    ("function", (
+        r"\b(kegunaan|fungsi|manfaat|tujuan|peran)\b",
+    )),
+    ("reason", (
+        r"\b(mengapa|kenapa|alasan|penyebab|apa sebab)\b",
+    )),
+    ("definition", (
+        r"\b(apa itu|apakah yang dimaksud|apa yang dimaksud|definisi|pengertian)\b",
+    )),
+    ("explanation", (
+        r"\b(jelaskan|terangkan|uraikan|paparkan)\b",
+    )),
+)
+
+
+def classify_question(question):
+    """Mengembalikan label maksud pertanyaan tanpa mengubah teks asli."""
+    import re
+
+    if not isinstance(question, str):
+        return "general"
+
+    text = question.casefold().strip()
+    if not text:
+        return "general"
+
+    text = re.sub(r"\s+", " ", text)
+
+    for intent, patterns in QUESTION_INTENTS:
+        for pattern in patterns:
+            if re.search(pattern, text):
+                return intent
+
+    return "general"

@@ -55,8 +55,6 @@ def extract_concept_query(question):
 
 
 def ask(question):
-    print(f"[RETRIEVAL] Backend: {retrieval_backend()}")
-
     concept_query = extract_concept_query(question)
 
     # Hanya kecocokan nama atau alias kuat yang dipakai.
@@ -71,16 +69,17 @@ def ask(question):
         show_concept(concept_query)
         return
 
-    # Fallback: pertahankan retrieval artikel yang lama.
+    # Fallback: pencarian artikel lokal.
     print("[RETRIEVAL] Mode: artikel")
     results = search_articles(question)
+    print(f"[RETRIEVAL] Backend: {retrieval_backend()}")
 
     if not results:
         print("[UNKNOWN] Belum ada pengetahuan lokal tentang topik ini.")
         print('Gunakan: python ai.py --learn "topik"')
         return
 
-    print("\\n[SundAI] Hasil pengetahuan lokal:\\n")
+    print("\\n[SundAI] Hasil pengetahuan lokal:\\n".replace("\\n", "\n"))
 
     for article in results:
         print(f"SUMBER: {article['title']}")
