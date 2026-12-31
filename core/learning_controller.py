@@ -88,30 +88,69 @@ def tokenize(text):
     )
 
 
+
+# Istilah inti hanya digunakan untuk mengenali judul/topik.
+TOPIC_CORE_KEYWORDS = {
+    "Bahasa dan pemahaman teks": {
+        "bahasa", "teks", "pemahaman",
+    },
+    "Logika dan penalaran": {
+        "logika", "penalaran",
+    },
+}
+
+# Istilah spesifik menjadi bukti bahwa isi benar-benar membahas bidangnya.
+TOPIC_SPECIFIC_KEYWORDS = {
+    "Bahasa dan pemahaman teks": {
+        "linguistik", "membaca", "bacaan", "literasi",
+        "grammar", "language", "reading", "comprehension",
+        "semantics", "syntax", "morfologi", "semantik",
+        "sintaksis", "fonologi", "fonetik", "pragmatik",
+        "vocabulary", "speech", "barrett",
+    },
+    "Logika dan penalaran": {
+        "inferensi", "deduksi", "deduktif",
+        "induksi", "induktif", "abduktif",
+        "silogisme", "reasoning", "argumen",
+        "argumentasi", "validitas", "kesahihan",
+    },
+}
+
 def relevance_details(topic, title="", snippet="", content=""):
-    """Mengukur kecocokan artikel dengan topik kurikulum."""
-    keywords = TOPIC_KEYWORDS.get(topic)
+    """Memeriksa relevansi dengan istilah inti dan bukti spesifik."""
+    title_tokens = tokenize(title)
+    snippet_tokens = tokenize(snippet)
+    content_tokens = tokenize(content)
 
-    if not keywords:
-        keywords = tokenize(topic)
+    core = TOPIC_CORE_KEYWORDS.get(topic, tokenize(topic))
+    specific = TOPIC_SPECIFIC_KEYWORDS.get(topic, set())
 
-    title_hits = tokenize(title) & keywords
-    snippet_hits = tokenize(snippet) & keywords
-    content_hits = tokenize(content) & keywords
+    title_core = title_tokens & core
+    title_specific = title_tokens & specific
+    snippet_specific = snippet_tokens & specific
+    content_specific = content_tokens & specific
 
-    score = (
-        len(title_hits) * 4
-        + len(snippet_hits) * 2
-        + min(len(content_hits), 6)
+    title_hits = title_tokens & (core | specific)
+    snippet_hits = snippet_tokens & (core | specific)
+    content_hits = content_tokens & (core | specific)
+
+    # Judul yang secara langsung menyebut konsep inti dapat diterima.
+    title_match = bool(title_core or title_specific)
+
+    # Kandidat tanpa kecocokan judul harus memiliki bukti spesifik
+    # pada cuplikan dan isi, atau minimal dua istilah spesifik di isi.
+    body_match = (
+        bool(snippet_specific and content_specific)
+        or len(content_specific) >= 2
     )
 
-    relevant = (
-        len(title_hits) >= 1
-        or (
-            len(snippet_hits) >= 1
-            and len(content_hits) >= 1
-        )
-        or len(content_hits) >= 3
+    relevant = title_match or body_match
+
+    score = (
+        len(title_core) * 4
+        + len(title_specific) * 5
+        + len(snippet_specific) * 2
+        + min(len(content_specific), 6) * 2
     )
 
     return {
@@ -120,6 +159,7 @@ def relevance_details(topic, title="", snippet="", content=""):
         "title_hits": title_hits,
         "snippet_hits": snippet_hits,
         "content_hits": content_hits,
+        "specific_hits": content_specific | snippet_specific,
     }
 
 
@@ -164,9 +204,10 @@ def learn_topic(topic, limit=3):
         )
 
         if not preview["relevant"]:
-            rejected += 1
-            print(f"[REJECT] Tidak cocok: {title}")
-            continue
+            print(
+                f"[REVIEW] Preview belum cukup: {title}; "
+                "isi akan diperiksa."
+            )
 
         if not page_id:
             rejected += 1
