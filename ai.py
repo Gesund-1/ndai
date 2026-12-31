@@ -54,29 +54,57 @@ def extract_concept_query(question):
     return value.strip()
 
 
-from core.understanding import classify_question
+from core.understanding import classify_question, extract_question_topic
+
 
 
 def ask(question):
     intent = classify_question(question)
+    topic = extract_question_topic(question)
+
     print(f"[UNDERSTANDING] Intent: {intent}")
-    concept_query = extract_concept_query(question)
+    print(f"[UNDERSTANDING] Topik: {topic}")
 
-    # Hanya kecocokan nama atau alias kuat yang dipakai.
-    concept_results = search_concepts(concept_query, limit=10)
-    exact_matches = [
-        item for item in concept_results
-        if item["score"] >= 95
-    ]
+    # Pencarian konsep hanya untuk pertanyaan definisi.
+    if intent == "definition":
+        concept_results = search_concepts(topic, limit=10)
+        exact_matches = [
+            item for item in concept_results
+            if item["score"] >= 95
+        ]
 
-    if len(exact_matches) == 1:
-        print("[RETRIEVAL] Mode: konsep")
-        show_concept(concept_query)
-        return
+        if len(exact_matches) == 1:
+            print("[RETRIEVAL] Mode: konsep")
+            show_concept(topic)
+            return
 
-    # Fallback: pencarian artikel lokal.
+    # Pencarian artikel menggunakan inti topik.
     print("[RETRIEVAL] Mode: artikel")
-    results = search_articles(question)
+    results = search_articles(topic, limit=3)
+
+    # Fallback lokal jika frasa multi-kata tidak menemukan hasil.
+    if not results:
+        print("[RETRIEVAL] Fallback: pencarian kata topik")
+        seen_titles = set()
+
+        for word in topic.split():
+            if len(word) < 2:
+                continue
+
+            word_results = search_articles(word, limit=3)
+
+            for article in word_results:
+                title = article["title"].casefold()
+                if title not in seen_titles:
+                    seen_titles.add(title)
+                    results.append(article)
+
+                if len(results) >= 3:
+                    break
+
+            if len(results) >= 3:
+                break
+
     print(f"[RETRIEVAL] Backend: {retrieval_backend()}")
 
     if not results:

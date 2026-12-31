@@ -27,7 +27,7 @@ __pycache__/
 .venv/
 venv/
 env/
-
+__init__.py
 # Runtime database
 data/*.db
 data/*.db-*
