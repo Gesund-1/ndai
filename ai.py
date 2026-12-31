@@ -1,4 +1,5 @@
 import argparse
+import re
 import sys
 
 from core.data_dashboard import serve_dashboard
@@ -24,24 +25,68 @@ def learn(topic, limit=3):
     return learn_topic(topic, limit)
 
 
-def ask(question):
-    results = search_articles(question)
 
+
+def extract_concept_query(question):
+    """Mengambil nama konsep dari pertanyaan definisi."""
+    value = str(question or "").strip().casefold()
+    value = re.sub(r"[?!.,:;]+$", "", value).strip()
+
+    prefixes = (
+        "apa yang dimaksud dengan ",
+        "apa yang dimaksud ",
+        "apa itu ",
+        "apakah ",
+        "jelaskan tentang ",
+        "jelaskan ",
+        "terangkan tentang ",
+        "terangkan ",
+        "definisi ",
+        "pengertian ",
+    )
+
+    for prefix in prefixes:
+        if value.startswith(prefix):
+            value = value[len(prefix):].strip()
+            break
+
+    value = re.sub(r"^[\"'`]+|[\"'`]+$", "", value)
+    return value.strip()
+
+
+def ask(question):
     print(f"[RETRIEVAL] Backend: {retrieval_backend()}")
+
+    concept_query = extract_concept_query(question)
+
+    # Hanya kecocokan nama atau alias kuat yang dipakai.
+    concept_results = search_concepts(concept_query, limit=10)
+    exact_matches = [
+        item for item in concept_results
+        if item["score"] >= 95
+    ]
+
+    if len(exact_matches) == 1:
+        print("[RETRIEVAL] Mode: konsep")
+        show_concept(concept_query)
+        return
+
+    # Fallback: pertahankan retrieval artikel yang lama.
+    print("[RETRIEVAL] Mode: artikel")
+    results = search_articles(question)
 
     if not results:
         print("[UNKNOWN] Belum ada pengetahuan lokal tentang topik ini.")
         print('Gunakan: python ai.py --learn "topik"')
         return
 
-    print("\n[SundAI] Hasil pengetahuan lokal:\n")
+    print("\\n[SundAI] Hasil pengetahuan lokal:\\n")
 
     for article in results:
         print(f"SUMBER: {article['title']}")
         print(f"URL: {article['url']}")
         print(article["content"][:1800])
         print("-" * 45)
-
 
 
 def show_concept(query):
