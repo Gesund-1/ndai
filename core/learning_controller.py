@@ -155,6 +155,50 @@ def relevance_details(topic, title="", snippet="", content=""):
     snippet_hits = snippet_tokens & (core | specific)
     content_hits = content_tokens & (core | specific)
 
+    # Matematika harus memiliki bukti kuat pada judul
+    # atau bagian awal artikel, bukan hanya di seluruh isi.
+    if topic == "Matematika dasar":
+        normalized_title = " ".join(title.lower().split())
+
+        excluded_title = (
+            "sejarah" in normalized_title
+            or "filsafat" in normalized_title
+        )
+
+        introductory_title = normalized_title in {
+            "matematika",
+            "garis besar matematika",
+        }
+
+        direct_title_match = bool(title_specific)
+        strong_preview_match = len(snippet_specific) >= 3
+
+        relevant = (
+            not excluded_title
+            and (
+                introductory_title
+                or direct_title_match
+                or strong_preview_match
+            )
+        )
+
+        score = (
+            len(title_core) * 4
+            + len(title_specific) * 5
+            + len(snippet_specific) * 3
+        )
+
+        return {
+            "relevant": relevant,
+            "score": score,
+            "title_hits": title_hits,
+            "snippet_hits": snippet_hits,
+            "content_hits": content_hits,
+            "specific_hits": (
+                title_specific | snippet_specific
+            ),
+        }
+
     # Judul yang secara langsung menyebut konsep inti dapat diterima.
     title_match = bool(
         title_specific
