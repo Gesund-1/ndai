@@ -114,7 +114,6 @@ def fetch_article(page_id):
         "prop": "extracts|info",
         "inprop": "url",
         "explaintext": 1,
-        "exchars": MAX_ARTICLE_CHARS,
         "redirects": 1,
         "format": "json"
     })
@@ -136,6 +135,10 @@ def fetch_article(page_id):
 
     if not content:
         return None
+
+    # API mengirim ekstrak lengkap; batas memori/penyimpanan
+    # diterapkan secara lokal.
+    content = content[:MAX_ARTICLE_CHARS]
 
     return {
         "page_id": int(page["pageid"]),
