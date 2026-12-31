@@ -70,6 +70,12 @@ def select_relevant_sentences(content, topic, limit=5, max_chars=1000):
 
     for index, raw in enumerate(sentences):
         sentence = clean_sentence(raw.strip(" =#*-"))
+
+        # Abaikan fragmen terakhir jika sumber terpotong.
+        if index == len(sentences) - 1 and sentence:
+            if sentence[-1] not in ".!?":
+                continue
+
         if not 35 <= len(sentence) <= 600:
             continue
 
@@ -87,7 +93,7 @@ def select_relevant_sentences(content, topic, limit=5, max_chars=1000):
             sentence,
         ))
 
-    ranked.sort(key=lambda item: (-item[0], -item[1], item[2]))
+    ranked.sort(key=lambda item: (-item[0], -item[1], item[3]))
 
     selected = sorted(ranked[:limit], key=lambda item: item[3])
     output = []
