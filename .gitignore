@@ -63,3 +63,5 @@ credentials/
 Thumbs.db
 .idea/
 .vscode/
+
+.push.sh
