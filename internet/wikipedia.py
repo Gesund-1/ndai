@@ -3,6 +3,8 @@ import html
 import re
 import urllib.parse
 import urllib.request
+import urllib.error
+import time
 
 from core.config import (
     WIKI_API,
@@ -11,7 +13,15 @@ from core.config import (
 )
 
 
+
+_LAST_REQUEST_AT = 0.0
+_MIN_REQUEST_INTERVAL = 1.2
+_MAX_RETRIES = 3
+
+
 def request_api(params):
+    global _LAST_REQUEST_AT
+
     url = WIKI_API + "?" + urllib.parse.urlencode(params)
 
     request = urllib.request.Request(
@@ -22,8 +32,57 @@ def request_api(params):
         }
     )
 
-    with urllib.request.urlopen(request, timeout=20) as response:
-        return json.loads(response.read().decode("utf-8"))
+    for attempt in range(_MAX_RETRIES + 1):
+        elapsed = time.monotonic() - _LAST_REQUEST_AT
+        wait = _MIN_REQUEST_INTERVAL - elapsed
+
+        if wait > 0:
+            time.sleep(wait)
+
+        _LAST_REQUEST_AT = time.monotonic()
+
+        try:
+            with urllib.request.urlopen(
+                request,
+                timeout=20
+            ) as response:
+                return json.loads(
+                    response.read().decode("utf-8")
+                )
+
+        except urllib.error.HTTPError as error:
+            retryable = error.code in (429, 500, 502, 503, 504)
+
+            if not retryable or attempt >= _MAX_RETRIES:
+                raise
+
+            retry_after = error.headers.get("Retry-After", "")
+            try:
+                delay = float(retry_after)
+            except (TypeError, ValueError):
+                delay = 3.0 * (2 ** attempt)
+
+            delay = max(1.0, min(delay, 30.0))
+
+            print(
+                f"[WIKIPEDIA] HTTP {error.code}; "
+                f"percobaan ulang {attempt + 1}/"
+                f"{_MAX_RETRIES} dalam {delay:.1f} detik."
+            )
+            time.sleep(delay)
+
+        except urllib.error.URLError:
+            if attempt >= _MAX_RETRIES:
+                raise
+
+            delay = 2.0 * (2 ** attempt)
+            print(
+                f"[WIKIPEDIA] Gangguan jaringan; "
+                f"percobaan ulang dalam {delay:.1f} detik."
+            )
+            time.sleep(delay)
+
+    raise RuntimeError("Permintaan Wikipedia gagal.")
 
 
 def clean_snippet(value):

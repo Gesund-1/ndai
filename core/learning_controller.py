@@ -135,7 +135,13 @@ def relevance_details(topic, title="", snippet="", content=""):
     content_hits = content_tokens & (core | specific)
 
     # Judul yang secara langsung menyebut konsep inti dapat diterima.
-    title_match = bool(title_core or title_specific)
+    title_match = bool(
+        title_specific
+        or (
+            title_core
+            and (snippet_specific or content_specific)
+        )
+    )
 
     # Kandidat tanpa kecocokan judul harus memiliki bukti spesifik
     # pada cuplikan dan isi, atau minimal dua istilah spesifik di isi.
