@@ -836,3 +836,250 @@ def migrate_legacy_articles():
         "already_present": skipped,
         "source_documents_total": total,
     }
+
+
+def search_concepts(query, limit=10):
+    """
+    Mencari konsep berdasarkan nama, alias, dan definisi.
+    Hanya membaca database; tidak mengubah data.
+    """
+    if not isinstance(query, str):
+        raise TypeError("query harus berupa string.")
+
+    if not isinstance(limit, int) or limit < 1:
+        raise ValueError("limit harus berupa integer positif.")
+
+    normalized_query = _normalize_knowledge_name(query)
+    if not normalized_query:
+        return []
+
+    query_terms = normalized_query.split()
+    results = []
+
+    with connect() as db:
+        concepts = db.execute("""
+            SELECT
+                c.id,
+                c.canonical_name,
+                c.normalized_name,
+                COUNT(DISTINCT e.id) AS evidence_count
+            FROM concepts c
+            LEFT JOIN concept_evidence e
+                ON e.concept_id = c.id
+            GROUP BY c.id
+        """).fetchall()
+
+        for concept in concepts:
+            aliases = db.execute("""
+                SELECT alias, normalized_alias
+                FROM concept_aliases
+                WHERE concept_id = ?
+                ORDER BY alias
+            """, (concept["id"],)).fetchall()
+
+            definitions = db.execute("""
+                SELECT definition
+                FROM concept_evidence
+                WHERE concept_id = ?
+            """, (concept["id"],)).fetchall()
+
+            names = [concept["normalized_name"]]
+            names.extend(item["normalized_alias"] for item in aliases)
+
+            normalized_definitions = [
+                _normalize_knowledge_name(item["definition"])
+                for item in definitions
+            ]
+
+            score = 0
+
+            if normalized_query == concept["normalized_name"]:
+                score = 100
+            elif normalized_query in names:
+                score = 95
+            elif any(
+                name.startswith(normalized_query)
+                for name in names
+            ):
+                score = 80
+            elif any(
+                normalized_query in name
+                for name in names
+            ):
+                score = 70
+            else:
+                searchable = names + normalized_definitions
+                matched_terms = sum(
+                    1 for term in query_terms
+                    if any(term in value for value in searchable)
+                )
+
+                if matched_terms == len(query_terms):
+                    score = 60
+                elif matched_terms:
+                    score = 20 + matched_terms
+
+            if score:
+                results.append({
+                    "id": concept["id"],
+                    "name": concept["canonical_name"],
+                    "evidence_count": concept["evidence_count"],
+                    "aliases": [item["alias"] for item in aliases],
+                    "score": score,
+                })
+
+    results.sort(
+        key=lambda item: (
+            -item["score"],
+            -item["evidence_count"],
+            item["name"].casefold(),
+        )
+    )
+
+    return results[:limit]
+
+
+def get_concept(name):
+    """
+    Mengambil satu konsep berdasarkan ID, nama utama, atau alias.
+    Mengembalikan seluruh bukti dan metadata sumber.
+    """
+    with connect() as db:
+        if isinstance(name, int):
+            concept = db.execute("""
+                SELECT id, canonical_name, normalized_name,
+                       created_at, updated_at
+                FROM concepts
+                WHERE id = ?
+            """, (name,)).fetchone()
+        elif isinstance(name, str):
+            normalized = _normalize_knowledge_name(name)
+            if not normalized:
+                return None
+
+            concept = db.execute("""
+                SELECT id, canonical_name, normalized_name,
+                       created_at, updated_at
+                FROM concepts
+                WHERE normalized_name = ?
+            """, (normalized,)).fetchone()
+
+            if concept is None:
+                matches = db.execute("""
+                    SELECT c.id, c.canonical_name, c.normalized_name,
+                           c.created_at, c.updated_at
+                    FROM concepts c
+                    JOIN concept_aliases a
+                        ON a.concept_id = c.id
+                    WHERE a.normalized_alias = ?
+                    ORDER BY c.canonical_name
+                """, (normalized,)).fetchall()
+
+                if len(matches) > 1:
+                    return {
+                        "ambiguous": True,
+                        "matches": [
+                            {
+                                "id": row["id"],
+                                "name": row["canonical_name"],
+                            }
+                            for row in matches
+                        ],
+                    }
+
+                concept = matches[0] if matches else None
+        else:
+            raise TypeError("name harus berupa string atau integer ID.")
+
+        if concept is None:
+            return None
+
+        concept_id = concept["id"]
+
+        aliases = db.execute("""
+            SELECT alias
+            FROM concept_aliases
+            WHERE concept_id = ?
+            ORDER BY alias
+        """, (concept_id,)).fetchall()
+
+        evidence = db.execute("""
+            SELECT
+                e.id AS evidence_id,
+                e.definition,
+                e.evidence_text,
+                e.confidence,
+                e.status,
+                e.extraction_method,
+                e.created_at,
+                d.id AS document_id,
+                d.title AS source_title,
+                d.url AS source_url,
+                s.name AS source_name,
+                s.source_type
+            FROM concept_evidence e
+            JOIN knowledge_documents d
+                ON d.id = e.document_id
+            JOIN knowledge_sources s
+                ON s.id = d.source_id
+            WHERE e.concept_id = ?
+            ORDER BY
+                CASE e.status
+                    WHEN 'verified' THEN 1
+                    WHEN 'reviewed' THEN 2
+                    WHEN 'candidate' THEN 3
+                    WHEN 'rejected' THEN 4
+                    ELSE 5
+                END,
+                e.created_at,
+                e.id
+        """, (concept_id,)).fetchall()
+
+        return {
+            "id": concept["id"],
+            "name": concept["canonical_name"],
+            "normalized_name": concept["normalized_name"],
+            "created_at": concept["created_at"],
+            "updated_at": concept["updated_at"],
+            "aliases": [row["alias"] for row in aliases],
+            "evidence": [dict(row) for row in evidence],
+            "evidence_count": len(evidence),
+        }
+
+
+def concept_statistics():
+    """Ringkasan statistik konsep dan status bukti, read-only."""
+    with connect() as db:
+        concept_count = db.execute("""
+            SELECT COUNT(*) FROM concepts
+        """).fetchone()[0]
+
+        alias_count = db.execute("""
+            SELECT COUNT(*) FROM concept_aliases
+        """).fetchone()[0]
+
+        evidence_count = db.execute("""
+            SELECT COUNT(*) FROM concept_evidence
+        """).fetchone()[0]
+
+        relation_count = db.execute("""
+            SELECT COUNT(*) FROM concept_relations
+        """).fetchone()[0]
+
+        status_rows = db.execute("""
+            SELECT status, COUNT(*) AS total
+            FROM concept_evidence
+            GROUP BY status
+            ORDER BY status
+        """).fetchall()
+
+        return {
+            "concepts": concept_count,
+            "aliases": alias_count,
+            "evidence": evidence_count,
+            "relations": relation_count,
+            "evidence_status": {
+                row["status"]: row["total"]
+                for row in status_rows
+            },
+        }
