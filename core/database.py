@@ -1,4 +1,7 @@
 import sqlite3
+import hashlib
+import json
+import re
 
 from core.config import DATABASE, DATA_DIR
 from core import native
@@ -388,4 +391,448 @@ def learning_topic_counts():
     return {
         row["topic"]: row["attempts"]
         for row in rows
+    }
+
+
+def _normalize_knowledge_name(value):
+    """Normalisasi nama konsep untuk pencocokan identitas."""
+    if not isinstance(value, str):
+        raise TypeError("Nama konsep harus berupa string.")
+
+    value = re.sub(r"[^\w]+", " ", value.casefold())
+    return re.sub(r"\s+", " ", value).strip()
+
+
+def register_knowledge_source(
+    source_key,
+    name,
+    base_url=None,
+    source_type="api",
+):
+    """Mendaftarkan sumber pengetahuan atau memperbarui metadatanya."""
+    source_key = str(source_key).strip()
+    name = str(name).strip()
+
+    if not source_key or not name:
+        raise ValueError("source_key dan name wajib diisi.")
+
+    with connect() as db:
+        db.execute("""
+            INSERT INTO knowledge_sources(
+                source_key, name, base_url, source_type
+            )
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(source_key) DO UPDATE SET
+                name=excluded.name,
+                base_url=excluded.base_url,
+                source_type=excluded.source_type
+        """, (source_key, name, base_url, source_type))
+
+        row = db.execute("""
+            SELECT id
+            FROM knowledge_sources
+            WHERE source_key = ?
+        """, (source_key,)).fetchone()
+
+        return row["id"]
+
+
+def save_knowledge_document(
+    source_key,
+    external_id,
+    title,
+    content="",
+    url=None,
+    published_at=None,
+    metadata=None,
+):
+    """Menyimpan dokumen dengan identitas sumber dan ID eksternal."""
+    source_key = str(source_key).strip()
+    external_id = str(external_id).strip()
+    title = str(title).strip()
+    content = content if isinstance(content, str) else ""
+
+    if not source_key or not external_id or not title:
+        raise ValueError(
+            "source_key, external_id, dan title wajib diisi."
+        )
+
+    if metadata is None:
+        metadata_json = None
+    elif isinstance(metadata, str):
+        metadata_json = metadata
+    else:
+        metadata_json = json.dumps(
+            metadata,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+
+    content_hash = hashlib.sha256(
+        content.encode("utf-8")
+    ).hexdigest()
+
+    with connect() as db:
+        source = db.execute("""
+            SELECT id
+            FROM knowledge_sources
+            WHERE source_key = ?
+        """, (source_key,)).fetchone()
+
+        if source is None:
+            raise ValueError(
+                f"Sumber belum terdaftar: {source_key}"
+            )
+
+        db.execute("""
+            INSERT INTO knowledge_documents(
+                source_id,
+                external_id,
+                title,
+                content,
+                url,
+                published_at,
+                content_hash,
+                metadata_json
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(source_id, external_id) DO UPDATE SET
+                title=excluded.title,
+                content=excluded.content,
+                url=excluded.url,
+                published_at=excluded.published_at,
+                retrieved_at=CURRENT_TIMESTAMP,
+                content_hash=excluded.content_hash,
+                metadata_json=excluded.metadata_json
+        """, (
+            source["id"],
+            external_id,
+            title,
+            content,
+            url,
+            published_at,
+            content_hash,
+            metadata_json,
+        ))
+
+        row = db.execute("""
+            SELECT id
+            FROM knowledge_documents
+            WHERE source_id = ? AND external_id = ?
+        """, (source["id"], external_id)).fetchone()
+
+        return row["id"]
+
+
+def _ensure_concept(db, name):
+    normalized = _normalize_knowledge_name(name)
+
+    if not normalized:
+        raise ValueError("Nama konsep tidak valid.")
+
+    db.execute("""
+        INSERT INTO concepts(canonical_name, normalized_name)
+        VALUES (?, ?)
+        ON CONFLICT(normalized_name) DO NOTHING
+    """, (name.strip(), normalized))
+
+    row = db.execute("""
+        SELECT id
+        FROM concepts
+        WHERE normalized_name = ?
+    """, (normalized,)).fetchone()
+
+    return row["id"]
+
+
+def _ensure_concept_alias(db, concept_id, alias):
+    if not isinstance(alias, str):
+        return False
+
+    alias = alias.strip()
+    normalized = _normalize_knowledge_name(alias)
+
+    if not normalized:
+        return False
+
+    canonical = db.execute("""
+        SELECT normalized_name
+        FROM concepts
+        WHERE id = ?
+    """, (concept_id,)).fetchone()
+
+    if canonical is None:
+        raise ValueError("Konsep tidak ditemukan.")
+
+    if normalized == canonical["normalized_name"]:
+        return False
+
+    before = db.total_changes
+
+    db.execute("""
+        INSERT INTO concept_aliases(
+            concept_id, alias, normalized_alias
+        )
+        VALUES (?, ?, ?)
+        ON CONFLICT(concept_id, normalized_alias) DO NOTHING
+    """, (concept_id, alias, normalized))
+
+    return db.total_changes > before
+
+
+def save_extracted_concepts(
+    document_id,
+    candidates,
+    confidence=0.0,
+):
+    """
+    Menyimpan kandidat ekstraksi sebagai konsep dan bukti.
+
+    Seluruh kandidat diproses dalam satu transaksi.
+    Status awal bukti selalu 'candidate'.
+    """
+    if not 0.0 <= float(confidence) <= 1.0:
+        raise ValueError("Confidence harus antara 0 dan 1.")
+
+    if not isinstance(candidates, (list, tuple)):
+        raise TypeError("candidates harus berupa list atau tuple.")
+
+    prepared = []
+
+    for item in candidates:
+        if not isinstance(item, dict):
+            raise TypeError("Setiap kandidat harus berupa dict.")
+
+        name = item.get("name")
+        definition = item.get("definition")
+        evidence = item.get("evidence")
+        aliases = item.get("aliases", [])
+
+        if not all(
+            isinstance(value, str) and value.strip()
+            for value in (name, definition, evidence)
+        ):
+            raise ValueError(
+                "Nama, definisi, dan bukti wajib berupa teks."
+            )
+
+        if not isinstance(aliases, (list, tuple)):
+            raise TypeError("aliases harus berupa list atau tuple.")
+
+        prepared.append({
+            "name": name.strip(),
+            "definition": definition.strip(),
+            "evidence": evidence.strip(),
+            "aliases": aliases,
+        })
+
+    concepts_created = 0
+    evidence_created = 0
+    aliases_added = 0
+
+    with connect() as db:
+        document = db.execute("""
+            SELECT id
+            FROM knowledge_documents
+            WHERE id = ?
+        """, (document_id,)).fetchone()
+
+        if document is None:
+            raise ValueError(
+                f"Dokumen tidak ditemukan: {document_id}"
+            )
+
+        for item in prepared:
+            normalized = _normalize_knowledge_name(item["name"])
+
+            existing = db.execute("""
+                SELECT id
+                FROM concepts
+                WHERE normalized_name = ?
+            """, (normalized,)).fetchone()
+
+            concept_id = _ensure_concept(db, item["name"])
+
+            if existing is None:
+                concepts_created += 1
+
+            for alias in item["aliases"]:
+                if _ensure_concept_alias(
+                    db, concept_id, alias
+                ):
+                    aliases_added += 1
+
+            before = db.total_changes
+
+            db.execute("""
+                INSERT INTO concept_evidence(
+                    concept_id,
+                    document_id,
+                    definition,
+                    evidence_text,
+                    confidence,
+                    status,
+                    extraction_method
+                )
+                VALUES (?, ?, ?, ?, ?, 'candidate', 'pattern')
+                ON CONFLICT(
+                    concept_id, document_id, evidence_text
+                ) DO NOTHING
+            """, (
+                concept_id,
+                document_id,
+                item["definition"],
+                item["evidence"],
+                float(confidence),
+            ))
+
+            if db.total_changes > before:
+                evidence_created += 1
+
+    return {
+        "concepts_created": concepts_created,
+        "evidence_created": evidence_created,
+        "aliases_added": aliases_added,
+    }
+
+
+def save_concept_relation(
+    source_concept_id,
+    target_concept_id,
+    relation_type,
+    evidence_id=None,
+    confidence=0.0,
+):
+    """Menyimpan relasi konsep tanpa menggandakan relasi identik."""
+    relation_type = str(relation_type).strip()
+    confidence = float(confidence)
+
+    if not relation_type:
+        raise ValueError("relation_type wajib diisi.")
+
+    if not 0.0 <= confidence <= 1.0:
+        raise ValueError("Confidence harus antara 0 dan 1.")
+
+    if source_concept_id == target_concept_id:
+        raise ValueError("Konsep tidak boleh berelasi dengan dirinya.")
+
+    with connect() as db:
+        existing = db.execute("""
+            SELECT id
+            FROM concept_relations
+            WHERE source_concept_id = ?
+              AND target_concept_id = ?
+              AND relation_type = ?
+              AND evidence_id IS ?
+        """, (
+            source_concept_id,
+            target_concept_id,
+            relation_type,
+            evidence_id,
+        )).fetchone()
+
+        if existing is not None:
+            return existing["id"]
+
+        cursor = db.execute("""
+            INSERT INTO concept_relations(
+                source_concept_id,
+                target_concept_id,
+                relation_type,
+                evidence_id,
+                confidence
+            )
+            VALUES (?, ?, ?, ?, ?)
+        """, (
+            source_concept_id,
+            target_concept_id,
+            relation_type,
+            evidence_id,
+            confidence,
+        ))
+
+        return cursor.lastrowid
+
+
+def migrate_legacy_articles():
+    """
+    Menyalin artikel lama ke knowledge_documents.
+    Tabel articles tetap dipertahankan.
+    Aman dijalankan berulang kali.
+    """
+    inserted = 0
+    skipped = 0
+
+    with connect() as db:
+        source = db.execute("""
+            SELECT id
+            FROM knowledge_sources
+            WHERE source_key = 'wikipedia_id'
+        """).fetchone()
+
+        if source is None:
+            raise RuntimeError(
+                "Sumber wikipedia_id belum terdaftar."
+            )
+
+        source_id = source["id"]
+
+        articles = db.execute("""
+            SELECT page_id, title, content, url, revision
+            FROM articles
+            ORDER BY page_id
+        """).fetchall()
+
+        for article in articles:
+            content = article["content"] or ""
+            content_hash = hashlib.sha256(
+                content.encode("utf-8")
+            ).hexdigest()
+
+            metadata = json.dumps({
+                "legacy_table": "articles",
+                "legacy_page_id": article["page_id"],
+                "revision": article["revision"],
+            }, ensure_ascii=False, separators=(",", ":"))
+
+            before = db.total_changes
+
+            db.execute("""
+                INSERT INTO knowledge_documents(
+                    source_id,
+                    external_id,
+                    title,
+                    content,
+                    url,
+                    content_hash,
+                    metadata_json
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(source_id, external_id) DO NOTHING
+            """, (
+                source_id,
+                str(article["page_id"]),
+                article["title"],
+                content,
+                article["url"],
+                content_hash,
+                metadata,
+            ))
+
+            if db.total_changes > before:
+                inserted += 1
+            else:
+                skipped += 1
+
+        total = db.execute("""
+            SELECT COUNT(*)
+            FROM knowledge_documents
+            WHERE source_id = ?
+        """, (source_id,)).fetchone()[0]
+
+    return {
+        "legacy_articles": len(articles),
+        "inserted": inserted,
+        "already_present": skipped,
+        "source_documents_total": total,
     }

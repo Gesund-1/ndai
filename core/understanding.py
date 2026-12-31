@@ -173,7 +173,7 @@ def valid_concept_name(name):
     normalized = name.casefold()
 
     # Tolak tahun yang biasanya menunjukkan atribusi sumber.
-    if re.search(r"\\b(?:1[89]|20)\\d{2}\\b", name):
+    if re.search(r"\b(?:1[89]|20)\d{2}\b", name):
         return False
 
     if normalized.startswith(INVALID_NAME_PREFIXES):
