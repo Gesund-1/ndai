@@ -313,9 +313,9 @@ def _rank_search_results(query_tokens, rows, scores=None, limit=5):
         title_matches = query_set & title_tokens
         content_matches = query_set & content_tokens
 
-        # Query multi-kata harus memiliki minimal satu kecocokan judul.
-        # Query satu kata boleh cocok pada judul atau isi.
-        if multiple_terms and not title_matches:
+        # Hasil utama harus memiliki kecocokan pada judul artikel.
+        # Kecocokan isi saja tidak cukup untuk memilih artikel utama.
+        if not title_matches:
             continue
 
         if not title_matches and not content_matches:
