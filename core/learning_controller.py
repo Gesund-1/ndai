@@ -290,7 +290,16 @@ def learn_topic(topic, limit=3):
             f"(skor awal: {preview['score']})"
         )
 
-        article = fetch_article(page_id)
+        try:
+            article = fetch_article(page_id)
+        except (TimeoutError, OSError) as error:
+            rejected += 1
+            print(
+                f"[ERROR] Unduhan gagal: {title} "
+                f"({type(error).__name__}: {error})"
+            )
+            print("[CONTINUE] Melanjutkan kandidat berikutnya.")
+            continue
 
         if not article:
             rejected += 1

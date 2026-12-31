@@ -71,7 +71,7 @@ def request_api(params):
             )
             time.sleep(delay)
 
-        except urllib.error.URLError:
+        except (urllib.error.URLError, TimeoutError):
             if attempt >= _MAX_RETRIES:
                 raise
 
