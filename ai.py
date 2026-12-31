@@ -120,6 +120,7 @@ def main():
             print("===== SUNDAI STATUS =====")
             print("Articles       :", stats["articles"])
             print("Learning events:", stats["learning_events"])
+            print("Rejected       :", stats["rejected_articles"])
 
         elif args.search is not None:
             results = search(args.search, args.limit)

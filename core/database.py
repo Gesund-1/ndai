@@ -34,6 +34,20 @@ def initialize():
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP
             )
         """)
+
+        # Migrasi aman untuk database yang sudah dibuat sebelumnya.
+        columns = {
+            row["name"]
+            for row in db.execute(
+                "PRAGMA table_info(learning_events)"
+            ).fetchall()
+        }
+
+        if "articles_rejected" not in columns:
+            db.execute("""
+                ALTER TABLE learning_events
+                ADD COLUMN articles_rejected INTEGER DEFAULT 0
+            """)
         db.execute("""
             CREATE INDEX IF NOT EXISTS idx_article_title
             ON articles(title)
@@ -61,12 +75,14 @@ def save_article(article):
         ))
 
 
-def record_learning(topic, count):
+def record_learning(topic, count, rejected=0):
     with connect() as db:
         db.execute("""
-            INSERT INTO learning_events(topic, articles_found)
-            VALUES (?, ?)
-        """, (topic, count))
+            INSERT INTO learning_events(
+                topic, articles_found, articles_rejected
+            )
+            VALUES (?, ?, ?)
+        """, (topic, count, rejected))
 
 
 def _python_search(query, rows, limit):
@@ -164,9 +180,15 @@ def statistics():
             "SELECT COUNT(*) FROM learning_events"
         ).fetchone()[0]
 
+        rejected = db.execute(
+            "SELECT COALESCE(SUM(articles_rejected), 0) "
+            "FROM learning_events"
+        ).fetchone()[0]
+
     return {
         "articles": articles,
-        "learning_events": events
+        "learning_events": events,
+        "rejected_articles": rejected
     }
 
 
