@@ -272,20 +272,57 @@ def record_learning(topic, count, rejected=0):
         """, (topic, count, rejected))
 
 
+
+# Kata umum yang tidak membantu pencarian topik.
+SEARCH_STOPWORDS = {
+    "apa", "apakah", "itu", "ini", "yang", "dan", "atau",
+    "dengan", "tentang", "untuk", "dari", "pada", "di",
+    "ke", "dalam", "adalah", "merupakan", "sebagai",
+    "bagaimana", "mengapa", "kapan", "siapa", "dimana",
+    "jelaskan", "terangkan", "pengertian", "definisi",
+    "dimaksud", "sebuah", "suatu", "yaitu", "yakni",
+    "the", "a", "an", "is", "are", "of", "and", "or",
+    "what", "which", "who", "how", "why", "when",
+    "explain", "about", "with", "for", "from", "to",
+    "in", "on", "by", "as", "that", "this",
+    "topik",
+}
+
+
+def _search_tokens(value):
+    """Tokenisasi kata utuh dan buang kata umum."""
+    tokens = re.findall(r"[^\W_]+", str(value or "").casefold())
+    return [
+        token for token in tokens
+        if token not in SEARCH_STOPWORDS
+        and not token.isdigit()
+    ]
+
+
 def _python_search(query, rows, limit):
-    words = set(query.lower().split())
+    words = set(_search_tokens(query))
+
+    if not words:
+        return []
+
     results = []
 
     for row in rows:
-        title = row["title"].lower()
-        content = row["content"].lower()
+        title_tokens = set(_search_tokens(row["title"]))
+        content_tokens = set(_search_tokens(row["content"]))
 
-        score = sum(
-            3 if word in title else 0
-            for word in words
-        )
+        title_matches = words & title_tokens
+        content_matches = words & content_tokens
+
+        if not title_matches and not content_matches:
+            continue
+
+        score = len(title_matches) * 3
         score += sum(
-            content.count(word)
+            len(re.findall(
+                rf"(?<!\w){re.escape(word)}(?!\w)",
+                row["content"].casefold()
+            ))
             for word in words
         )
 
@@ -307,6 +344,13 @@ def search_articles(query, limit=5):
     if limit < 1:
         return []
 
+    query_tokens = _search_tokens(query)
+
+    if not query_tokens:
+        return []
+
+    clean_query = " ".join(query_tokens)
+
     with connect() as db:
         rows = db.execute(
             "SELECT * FROM articles"
@@ -315,7 +359,6 @@ def search_articles(query, limit=5):
     if not rows:
         return []
 
-    # Utamakan mesin BM25 C++ jika tersedia.
     if native.available():
         try:
             documents = [
@@ -323,21 +366,27 @@ def search_articles(query, limit=5):
                 for row in rows
             ]
 
-            scores = native.rank_documents(query, documents)
+            scores = native.rank_documents(clean_query, documents)
 
             if scores is None or len(scores) != len(rows):
                 raise RuntimeError("Jumlah skor native tidak sesuai.")
 
-            ranked = [
-                (scores[index], index, row)
-                for index, row in enumerate(rows)
-                if scores[index] > 0
-            ]
+            ranked = []
 
-            ranked.sort(
-                key=lambda item: (-item[0], item[1])
-            )
+            for index, row in enumerate(rows):
+                if scores[index] <= 0:
+                    continue
 
+                title_tokens = set(_search_tokens(row["title"]))
+                content_tokens = set(_search_tokens(row["content"]))
+
+                # Hasil harus memiliki kecocokan kata inti.
+                if not (set(query_tokens) & (title_tokens | content_tokens)):
+                    continue
+
+                ranked.append((scores[index], index, row))
+
+            ranked.sort(key=lambda item: (-item[0], item[1]))
             _LAST_SEARCH_BACKEND = "cpp-bm25"
 
             return [
@@ -345,13 +394,10 @@ def search_articles(query, limit=5):
             ]
 
         except Exception as error:
-            print(
-                f"[WARNING] C++ retrieval gagal: {error}"
-            )
+            print(f"[WARNING] C++ retrieval gagal: {error}")
             print("[FALLBACK] Menggunakan pencarian Python.")
 
-    return _python_search(query, rows, limit)
-
+    return _python_search(clean_query, rows, limit)
 
 def retrieval_backend():
     return _LAST_SEARCH_BACKEND
