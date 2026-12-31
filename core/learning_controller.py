@@ -84,7 +84,7 @@ TOPIC_KEYWORDS = {
 
 def tokenize(text):
     return set(
-        re.findall(r"[^\\W_]+", (text or "").lower())
+        re.findall(r"[^\W_]+", (text or "").lower())
     )
 
 
