@@ -97,6 +97,9 @@ TOPIC_CORE_KEYWORDS = {
     "Logika dan penalaran": {
         "logika", "penalaran",
     },
+    "Matematika dasar": {
+        "matematika",
+    },
 }
 
 # Istilah spesifik menjadi bukti bahwa isi benar-benar membahas bidangnya.
@@ -113,6 +116,24 @@ TOPIC_SPECIFIC_KEYWORDS = {
         "induksi", "induktif", "abduktif",
         "silogisme", "reasoning", "argumen",
         "argumentasi", "validitas", "kesahihan",
+    },
+    "Matematika dasar": {
+        "aritmetika", "aljabar", "geometri",
+        "bilangan", "kalkulus", "statistika",
+        "statistik", "persamaan", "pertidaksamaan",
+        "pecahan", "desimal", "persen", "rasio",
+        "proporsi", "penjumlahan", "pengurangan",
+        "perkalian", "pembagian", "akar", "pangkat",
+        "eksponen", "logaritma", "variabel",
+        "koefisien", "polinomial", "matriks",
+        "vektor", "sudut", "segitiga", "lingkaran",
+        "luas", "keliling", "volume", "peluang",
+        "probabilitas", "distribusi", "median",
+        "modus", "integral", "turunan", "limit",
+        "himpunan", "simbol", "notasi", "teorema",
+        "rumus", "mathematics", "arithmetic",
+        "algebra", "geometry", "statistics",
+        "equation", "fraction", "calculus",
     },
 }
 
