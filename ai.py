@@ -56,6 +56,53 @@ def extract_concept_query(question):
 
 from core.understanding import classify_question, extract_question_topic
 
+def select_relevant_sentences(content, topic, limit=5, max_chars=1000):
+    """Memilih kalimat paling relevan berdasarkan kecocokan kata topik."""
+    from core.database import _search_tokens
+    from core.understanding import clean_sentence
+
+    topic_tokens = set(_search_tokens(topic))
+    if not topic_tokens:
+        return ""
+
+    sentences = re.split(r"(?<=[.!?])\s+|\n+", content or "")
+    ranked = []
+
+    for index, raw in enumerate(sentences):
+        sentence = clean_sentence(raw.strip(" =#*-"))
+        if not 35 <= len(sentence) <= 600:
+            continue
+
+        sentence_tokens = set(_search_tokens(sentence))
+        matches = topic_tokens & sentence_tokens
+
+        if not matches:
+            continue
+
+        ranked.append((
+            len(matches),
+            len(matches) / len(topic_tokens),
+            -index,
+            index,
+            sentence,
+        ))
+
+    ranked.sort(key=lambda item: (-item[0], -item[1], item[2]))
+
+    selected = sorted(ranked[:limit], key=lambda item: item[3])
+    output = []
+    total = 0
+
+    for item in selected:
+        sentence = item[4]
+        if total + len(sentence) > max_chars:
+            continue
+        output.append(sentence)
+        total += len(sentence) + 1
+
+    return " ".join(output)
+
+
 
 
 def ask(question):
@@ -82,28 +129,49 @@ def ask(question):
     print("[RETRIEVAL] Mode: artikel")
     results = search_articles(topic, limit=3)
 
-    # Fallback lokal jika frasa multi-kata tidak menemukan hasil.
+    # Fallback hanya menerima artikel dengan kecocokan topik yang cukup.
     if not results:
-        print("[RETRIEVAL] Fallback: pencarian kata topik")
-        seen_titles = set()
+        import re
+        from core.database import _search_tokens
 
-        for word in topic.split():
-            if len(word) < 2:
-                continue
+        topic_tokens = set(_search_tokens(topic))
 
-            word_results = search_articles(word, limit=3)
+        if len(topic_tokens) >= 2:
+            print("[RETRIEVAL] Fallback: verifikasi kecocokan kata topik")
 
-            for article in word_results:
-                title = article["title"].casefold()
-                if title not in seen_titles:
-                    seen_titles.add(title)
-                    results.append(article)
+            candidates = {}
+            for word in sorted(topic_tokens):
+                for article in search_articles(word, limit=20):
+                    title = article["title"].casefold()
+                    candidates[title] = article
 
-                if len(results) >= 3:
-                    break
+            if len(topic_tokens) <= 3:
+                required_matches = len(topic_tokens)
+            else:
+                required_matches = (3 * len(topic_tokens) + 3) // 4
+            ranked_candidates = []
 
-            if len(results) >= 3:
-                break
+            for article in candidates.values():
+                title_tokens = set(_search_tokens(article["title"]))
+                content_tokens = set(_search_tokens(article["content"]))
+                matched_tokens = topic_tokens & (title_tokens | content_tokens)
+
+                if len(matched_tokens) < required_matches:
+                    continue
+
+                ranked_candidates.append((
+                    len(matched_tokens),
+                    len(topic_tokens & title_tokens),
+                    article,
+                ))
+
+            ranked_candidates.sort(
+                key=lambda item: (-item[0], -item[1], item[2]["title"].casefold())
+            )
+
+            results = [
+                item[2] for item in ranked_candidates[:3]
+            ]
 
     print(f"[RETRIEVAL] Backend: {retrieval_backend()}")
 
@@ -117,7 +185,13 @@ def ask(question):
     for article in results:
         print(f"SUMBER: {article['title']}")
         print(f"URL: {article['url']}")
-        print(article["content"][:1800])
+        passage = select_relevant_sentences(
+            article["content"],
+            topic,
+            limit=5,
+            max_chars=1000,
+        )
+        print(passage or "[Tidak ditemukan kalimat relevan.]")
         print("-" * 45)
 
 
