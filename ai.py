@@ -54,7 +54,12 @@ def extract_concept_query(question):
     return value.strip()
 
 
+from core.understanding import classify_question
+
+
 def ask(question):
+    intent = classify_question(question)
+    print(f"[UNDERSTANDING] Intent: {intent}")
     concept_query = extract_concept_query(question)
 
     # Hanya kecocokan nama atau alias kuat yang dipakai.
