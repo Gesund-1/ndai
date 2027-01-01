@@ -119,29 +119,52 @@ def ask(question):
     print(f"[UNDERSTANDING] Intent: {intent}")
     print(f"[UNDERSTANDING] Topik: {topic}")
 
-    # Pencarian konsep hanya untuk pertanyaan definisi.
-    if intent == "definition":
-        concept_results = search_concepts(topic, limit=10)
-        exact_matches = [
-            item for item in concept_results
-            if item["score"] >= 95
-        ]
+    # Kenali konsep dan alias untuk semua jenis pertanyaan.
+    concept_results = search_concepts(topic, limit=10)
+    exact_matches = [
+        item for item in concept_results
+        if item["score"] >= 95
+    ]
 
-        if len(exact_matches) == 1:
+    article_topic = topic
+
+    if len(exact_matches) == 1:
+        concept = exact_matches[0]
+
+        if intent == "definition":
             print("[RETRIEVAL] Mode: konsep")
             show_concept(topic)
             return
 
-    # Pencarian artikel menggunakan inti topik.
-    print("[RETRIEVAL] Mode: artikel")
-    results = search_articles(topic, limit=3)
+        article_topic = concept["name"]
 
-    # Fallback hanya menerima artikel dengan kecocokan topik yang cukup.
+        if article_topic.casefold() != topic.casefold():
+            print(
+                f"[UNDERSTANDING] Alias dikenali: "
+                f"{topic} -> {article_topic}"
+            )
+
+    print("[RETRIEVAL] Mode: artikel")
+    results = search_articles(article_topic, limit=3)
+
+    # Jika judul tidak cocok, coba pencarian isi yang ketat.
+    if not results:
+        print("[RETRIEVAL] Fallback: pencarian isi artikel")
+        results = search_articles(
+            article_topic,
+            limit=3,
+            allow_content_only=True,
+        )
+
+        if results:
+            print("[RETRIEVAL] Hasil ditemukan melalui kecocokan isi.")
+
+    # Fallback token lama tetap dipertahankan sebagai tahap terakhir.
     if not results:
         import re
         from core.database import _search_tokens
 
-        topic_tokens = set(_search_tokens(topic))
+        topic_tokens = set(_search_tokens(article_topic))
 
         if len(topic_tokens) >= 2:
             print("[RETRIEVAL] Fallback: verifikasi kecocokan kata topik")
@@ -242,7 +265,7 @@ def ask(question):
         print(f"URL: {article['url']}")
         passage = select_relevant_sentences(
             article["content"],
-            topic,
+            article_topic,
             limit=5,
             max_chars=1000,
         )

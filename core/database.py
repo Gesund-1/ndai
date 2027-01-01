@@ -300,10 +300,12 @@ def _search_tokens(value):
 
 
 
-def _rank_search_results(query_tokens, rows, scores=None, limit=5):
+def _rank_search_results(
+    query_tokens, rows, scores=None, limit=5,
+    allow_content_only=False,
+):
     """Urutkan hasil berdasarkan kecocokan judul, isi, lalu BM25."""
     query_set = set(query_tokens)
-    multiple_terms = len(query_set) > 1
     ranked = []
 
     for index, row in enumerate(rows):
@@ -313,10 +315,20 @@ def _rank_search_results(query_tokens, rows, scores=None, limit=5):
         title_matches = query_set & title_tokens
         content_matches = query_set & content_tokens
 
-        # Hasil utama harus memiliki kecocokan pada judul artikel.
-        # Kecocokan isi saja tidak cukup untuk memilih artikel utama.
+        # Pencarian normal wajib cocok dengan judul.
+        # Mode content-only membutuhkan cakupan kata yang ketat.
         if not title_matches:
-            continue
+            if not allow_content_only:
+                continue
+
+            required_matches = (
+                len(query_set)
+                if len(query_set) <= 3
+                else (3 * len(query_set) + 3) // 4
+            )
+
+            if len(content_matches) < required_matches:
+                continue
 
         if not title_matches and not content_matches:
             continue
@@ -351,7 +363,7 @@ def _rank_search_results(query_tokens, rows, scores=None, limit=5):
     return [item[4] for item in ranked[:limit]]
 
 
-def _python_search(query, rows, limit):
+def _python_search(query, rows, limit, allow_content_only=False):
     query_tokens = _search_tokens(query)
 
     if not query_tokens:
@@ -362,10 +374,11 @@ def _python_search(query, rows, limit):
         rows,
         scores=None,
         limit=limit,
+        allow_content_only=allow_content_only,
     )
 
 
-def search_articles(query, limit=5):
+def search_articles(query, limit=5, allow_content_only=False):
     global _LAST_SEARCH_BACKEND
 
     _LAST_SEARCH_BACKEND = "python"
@@ -410,13 +423,17 @@ def search_articles(query, limit=5):
                 rows,
                 scores=scores,
                 limit=limit,
+                allow_content_only=allow_content_only,
             )
 
         except Exception as error:
             print(f"[WARNING] C++ retrieval gagal: {error}")
             print("[FALLBACK] Menggunakan pencarian Python.")
 
-    return _python_search(clean_query, rows, limit)
+    return _python_search(
+        clean_query, rows, limit,
+        allow_content_only=allow_content_only,
+    )
 
 def retrieval_backend():
     return _LAST_SEARCH_BACKEND
