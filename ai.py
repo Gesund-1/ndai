@@ -58,7 +58,8 @@ def extract_concept_query(question):
 from core.understanding import classify_question, extract_question_topic
 
 def select_relevant_sentences(
-    content, topic, limit=5, max_chars=1000, intent="general"
+    content, topic, limit=5, max_chars=1000,
+    intent="general", question=""
 ):
     """Memilih cuplikan dengan prioritas bukti sesuai intent."""
     from core.database import _search_tokens
@@ -120,46 +121,152 @@ def select_relevant_sentences(
             if output:
                 return "\n".join(output)
 
-    # Daftar: pertahankan butir bernomor dalam bagian karakteristik/ciri.
+    # Ekstraksi daftar berdasarkan subjenis pertanyaan dan struktur artikel.
     if intent == "list":
         lines = (content or "").splitlines()
-        in_characteristics = False
-        numbered_items = []
+        folded_question = (question or "").casefold()
+
+        if re.search(r"\b(ciri|karakteristik)\b", folded_question):
+            requested = "ciri"
+        elif re.search(r"\b(jenis|macam|tipe|bentuk)\b", folded_question):
+            requested = "jenis"
+        elif re.search(r"\b(kategori|klasifikasi|tingkatan)\b", folded_question):
+            requested = "kategori"
+        elif re.search(r"\b(unsur|anggota|elemen|komponen)\b", folded_question):
+            requested = "unsur"
+        else:
+            requested = "ciri"
+
+        sections = []
+        current_heading = None
+        current_level = 0
+        current_lines = []
+
+        def save_section():
+            if current_heading is not None:
+                sections.append({
+                    "heading": current_heading,
+                    "level": current_level,
+                    "body": list(current_lines),
+                })
 
         for line in lines:
             heading = re.match(
-                r"^\s*={2,}\s*(.*?)\s*={2,}\s*$",
+                r"^\s*(={2,})\s*(.*?)\s*\1\s*$",
                 line,
             )
 
             if heading:
-                heading_text = heading.group(1).casefold()
-                in_characteristics = (
-                    "karakteristik" in heading_text
-                    or "ciri" in heading_text
-                )
-                continue
+                save_section()
+                current_heading = heading.group(2).strip()
+                current_level = len(heading.group(1))
+                current_lines = []
+            elif current_heading is not None:
+                current_lines.append(line.strip())
 
-            if not in_characteristics:
-                continue
+        save_section()
 
-            item = line.strip()
-            if re.match(r"^\d+[.)]\s+\S", item):
-                numbered_items.append(item)
+        output = []
 
-        if numbered_items:
-            output = []
-            total = 0
-
-            for item in numbered_items:
-                added = len(item) + (1 if output else 0)
-                if total + added > max_chars:
+        if requested == "ciri":
+            for section in sections:
+                heading = section["heading"].casefold()
+                if not any(word in heading for word in ("karakteristik", "ciri")):
                     continue
-                output.append(item)
+
+                for item in section["body"]:
+                    if re.match(r"^\d+[.)]\s+\S", item):
+                        output.append(item)
+
+                if output:
+                    break
+
+        elif requested == "jenis":
+            for section in sections:
+                heading = section["heading"].casefold()
+                if not any(word in heading for word in ("metode", "jenis", "macam")):
+                    continue
+
+                for item in section["body"]:
+                    folded = item.casefold()
+                    if (
+                        "penalaran" in folded
+                        and any(word in folded for word in (
+                            "induktif", "deduktif", "abduktif"
+                        ))
+                    ):
+                        output.append(item)
+                        break
+
+                if output:
+                    break
+
+        elif requested == "kategori":
+            category_index = None
+            category_level = None
+
+            for index, section in enumerate(sections):
+                heading_tokens = set(
+                    re.findall(r"[a-z0-9]+", section["heading"].casefold())
+                )
+                if "kategori" in heading_tokens:
+                    category_index = index
+                    category_level = section["level"]
+                    break
+
+            if category_index is not None:
+                for section in sections[category_index + 1:]:
+                    if section["level"] <= category_level:
+                        break
+
+                    heading = section["heading"].strip()
+                    if not heading:
+                        continue
+
+                    output.append(heading)
+
+                    for item in section["body"]:
+                        if item and not re.match(r"^={2,}", item):
+                            output.append(item)
+                            break
+
+        elif requested == "unsur":
+            for section in sections:
+                heading = section["heading"].casefold()
+                if not any(word in heading for word in (
+                    "anggota", "unsur", "elemen", "komponen"
+                )):
+                    continue
+
+                for item in section["body"]:
+                    if re.search(
+                        r"\b(objek|anggota|elemen|unsur|keanggotaan)\b",
+                        item,
+                        re.I,
+                    ):
+                        output.append(item)
+
+                if output:
+                    break
+
+        if output:
+            result = []
+            total = 0
+            output_limit = (
+                max(max_chars, 1600)
+                if requested == "kategori"
+                else max_chars
+            )
+
+            for item in output:
+                added = len(item) + (1 if result else 0)
+                if total + added > output_limit:
+                    break
+                result.append(item)
                 total += added
 
-            if output:
-                return "\n".join(output)
+            if result:
+                return "\n".join(result)
 
     patterns = {
         "function": (
@@ -504,6 +611,7 @@ def ask(question):
             limit=5,
             max_chars=1000,
             intent=intent,
+            question=question,
         )
 
         if passage:
