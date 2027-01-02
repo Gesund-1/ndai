@@ -57,8 +57,10 @@ def extract_concept_query(question):
 
 from core.understanding import classify_question, extract_question_topic
 
-def select_relevant_sentences(content, topic, limit=5, max_chars=1000):
-    """Memilih kalimat paling relevan berdasarkan kecocokan kata topik."""
+def select_relevant_sentences(
+    content, topic, limit=5, max_chars=1000, intent="general"
+):
+    """Memilih cuplikan dengan prioritas bukti sesuai intent."""
     from core.database import _search_tokens
     from core.understanding import clean_sentence
 
@@ -66,51 +68,150 @@ def select_relevant_sentences(content, topic, limit=5, max_chars=1000):
     if not topic_tokens:
         return ""
 
+    patterns = {
+        "function": (
+            (r"\bfungsi\b", 5),
+            (r"\bmanfaat\b", 5),
+            (r"\btujuan\b", 4),
+            (r"\bperan penting\b", 5),
+            (r"\bperan\b", 3),
+            (r"\bkegunaan\b", 5),
+            (r"\bberfungsi\b", 5),
+            (r"\bberperan\b", 4),
+            (r"\bdigunakan untuk\b", 4),
+            (r"\bberguna untuk\b", 5),
+            (r"\binstrumen\b", 3),
+        ),
+        "reason": (
+            (r"\bperan penting\b", 6),
+            (r"\bpenting dalam\b", 5),
+            (r"\bpenting pada\b", 5),
+            (r"\bsangat penting\b", 5),
+            (r"\bdiperlukan\b", 5),
+            (r"\bkarena\b", 2),
+            (r"\bsebab\b", 3),
+            (r"\bdisebabkan\b", 3),
+            (r"\bakibat\b", 3),
+            (r"\bsehingga\b", 2),
+            (r"\bagar\b", 2),
+            (r"\bmemungkinkan\b", 3),
+            (r"\bmenyebabkan\b", 3),
+        ),
+        "method": (
+            (r"\blangkah(?:-langkah)?\b", 5),
+            (r"\btahap(?:an)?\b", 4),
+            (r"\bmetode\b", 4),
+            (r"\bprosedur\b", 5),
+            (r"\bdimulai dari\b", 4),
+            (r"\bdilakukan dengan\b", 5),
+            (r"\bcara .* dengan\b", 5),
+            (r"\bpertama\b", 3),
+            (r"\bselanjutnya\b", 3),
+        ),
+        "comparison": (
+            (r"\bmembedakan\b", 6),
+            (r"\bperbedaan\b", 6),
+            (r"\bberbeda\b", 5),
+            (r"\bsedangkan\b", 4),
+            (r"\bsebaliknya\b", 4),
+            (r"\bdibandingkan\b", 5),
+            (r"\bciri utama\b", 6),
+            (r"\bpersamaan\b", 5),
+            (r"\btidak sama\b", 5),
+            (r"\btidak sesuai\b", 3),
+        ),
+        "example": (
+            (r"\bsebagai contoh\b", 6),
+            (r"\bcontoh\b", 5),
+            (r"\bmisalnya\b", 5),
+            (r"\bcontohnya\b", 5),
+            (r"\bantara lain\b", 3),
+        ),
+    }
+
+    limits = {
+        "function": 3,
+        "reason": 2,
+        "method": 3,
+        "comparison": 2,
+        "example": 3,
+    }
+
+    intent_patterns = patterns.get(intent, ())
     sentences = re.split(r"(?<=[.!?])\s+|\n+", content or "")
-    ranked = []
+    candidates = []
 
     for index, raw in enumerate(sentences):
         sentence = clean_sentence(raw.strip(" =#*-"))
 
-        # Abaikan fragmen terakhir jika sumber terpotong.
         if index == len(sentences) - 1 and sentence:
             if sentence[-1] not in ".!?":
                 continue
 
-        if not 35 <= len(sentence) <= 600:
+        max_sentence_length = 400 if intent == "comparison" else 600
+        if not 35 <= len(sentence) <= max_sentence_length:
             continue
 
-        sentence_tokens = set(_search_tokens(sentence))
-        matches = topic_tokens & sentence_tokens
+        tokens = set(_search_tokens(sentence))
+        matches = topic_tokens & tokens
 
         if not matches:
             continue
 
-        ranked.append((
-            len(matches),
-            len(matches) / len(topic_tokens),
-            -index,
-            index,
-            sentence,
-        ))
+        pair = {"deduktif", "induktif"} & topic_tokens
+        if intent == "comparison" and pair:
+            if not pair.issubset(tokens):
+                continue
+            # Hindari pembahasan jenis penalaran lain yang menyimpang.
+            if "abduktif" in tokens:
+                continue
 
-    ranked.sort(key=lambda item: (-item[0], -item[1], item[3]))
+        intent_score = sum(
+            weight * len(re.findall(pattern, sentence.casefold()))
+            for pattern, weight in intent_patterns
+        )
 
-    selected = sorted(ranked[:limit], key=lambda item: item[3])
+        candidates.append({
+            "index": index,
+            "sentence": sentence,
+            "intent_score": intent_score,
+            "topic_matches": len(matches),
+            "topic_ratio": len(matches) / len(topic_tokens),
+        })
+
+    if not candidates:
+        return ""
+
+    evidence = [item for item in candidates if item["intent_score"] > 0]
+    if evidence:
+        candidates = evidence
+
+    candidates.sort(
+        key=lambda item: (
+            -item["intent_score"],
+            -item["topic_matches"],
+            -item["topic_ratio"],
+            item["index"],
+        )
+    )
+
+    selected_limit = min(limit, limits.get(intent, limit))
+    selected = sorted(candidates[:selected_limit], key=lambda item: item["index"])
+
     output = []
     total = 0
 
     for item in selected:
-        sentence = item[4]
-        if total + len(sentence) > max_chars:
+        sentence = item["sentence"]
+        added_length = len(sentence) + (1 if output else 0)
+
+        if total + added_length > max_chars:
             continue
+
         output.append(sentence)
-        total += len(sentence) + 1
+        total += added_length
 
     return " ".join(output)
-
-
-
 
 def ask(question):
     intent = classify_question(question)
@@ -268,6 +369,7 @@ def ask(question):
             article_topic,
             limit=5,
             max_chars=1000,
+            intent=intent,
         )
         print(passage or "[Tidak ditemukan kalimat relevan.]")
         print("-" * 45)
