@@ -83,19 +83,21 @@ def select_relevant_sentences(
             (r"\binstrumen\b", 3),
         ),
         "reason": (
-            (r"\bperan penting\b", 6),
-            (r"\bpenting dalam\b", 5),
-            (r"\bpenting pada\b", 5),
-            (r"\bsangat penting\b", 5),
-            (r"\bdiperlukan\b", 5),
+            (r"\bperan penting\b", 8),
+            (r"\bpenting dalam\b", 7),
+            (r"\bpenting pada\b", 7),
+            (r"\bsangat penting\b", 7),
+            (r"\bdiperlukan\b", 7),
+            (r"\bmemungkinkan\b", 5),
+            (r"\bbermanfaat\b", 5),
+            (r"\bberkontribusi\b", 5),
             (r"\bkarena\b", 2),
-            (r"\bsebab\b", 3),
-            (r"\bdisebabkan\b", 3),
-            (r"\bakibat\b", 3),
-            (r"\bsehingga\b", 2),
-            (r"\bagar\b", 2),
-            (r"\bmemungkinkan\b", 3),
-            (r"\bmenyebabkan\b", 3),
+            (r"\bsebab\b", 2),
+            (r"\bdisebabkan\b", 2),
+            (r"\bakibat\b", 2),
+            (r"\bsehingga\b", 1),
+            (r"\bagar\b", 1),
+            (r"\bmenyebabkan\b", 2),
         ),
         "method": (
             (r"\blangkah(?:-langkah)?\b", 5),
@@ -109,23 +111,21 @@ def select_relevant_sentences(
             (r"\bselanjutnya\b", 3),
         ),
         "comparison": (
-            (r"\bmembedakan\b", 6),
-            (r"\bperbedaan\b", 6),
-            (r"\bberbeda\b", 5),
-            (r"\bsedangkan\b", 4),
-            (r"\bsebaliknya\b", 4),
-            (r"\bdibandingkan\b", 5),
+            (r"\bmembedakan\b", 7),
+            (r"\bperbedaan\b", 7),
+            (r"\bberbeda\b", 7),
+            (r"\bsedangkan\b", 6),
+            (r"\bsebaliknya\b", 6),
+            (r"\bdibandingkan\b", 7),
             (r"\bciri utama\b", 6),
-            (r"\bpersamaan\b", 5),
-            (r"\btidak sama\b", 5),
-            (r"\btidak sesuai\b", 3),
+            (r"\bpersamaan\b", 7),
+            (r"\btidak sama\b", 6),
         ),
         "example": (
-            (r"\bsebagai contoh\b", 6),
+            (r"\bsebagai contoh\b", 7),
+            (r"\bcontohnya\b", 6),
+            (r"\bmisalnya\b", 6),
             (r"\bcontoh\b", 5),
-            (r"\bmisalnya\b", 5),
-            (r"\bcontohnya\b", 5),
-            (r"\bantara lain\b", 3),
         ),
     }
 
@@ -134,12 +134,23 @@ def select_relevant_sentences(
         "reason": 2,
         "method": 3,
         "comparison": 2,
-        "example": 3,
+        "example": 1,
     }
 
     intent_patterns = patterns.get(intent, ())
     sentences = re.split(r"(?<=[.!?])\s+|\n+", content or "")
     candidates = []
+
+    pair = {"deduktif", "induktif"} & topic_tokens
+    require_pair = intent == "comparison" and pair == {
+        "deduktif", "induktif"
+    }
+
+    comparison_markers = (
+        "membedakan", "perbedaan", "berbeda", "sedangkan",
+        "sebaliknya", "dibandingkan", "persamaan",
+        "tidak sama",
+    )
 
     for index, raw in enumerate(sentences):
         sentence = clean_sentence(raw.strip(" =#*-"))
@@ -148,26 +159,30 @@ def select_relevant_sentences(
             if sentence[-1] not in ".!?":
                 continue
 
-        max_sentence_length = 400 if intent == "comparison" else 600
+        max_sentence_length = 350 if intent in (
+            "comparison", "example"
+        ) else 600
+
         if not 35 <= len(sentence) <= max_sentence_length:
             continue
 
+        folded = sentence.casefold()
         tokens = set(_search_tokens(sentence))
         matches = topic_tokens & tokens
 
         if not matches:
             continue
 
-        pair = {"deduktif", "induktif"} & topic_tokens
-        if intent == "comparison" and pair:
+        if require_pair:
             if not pair.issubset(tokens):
                 continue
-            # Hindari pembahasan jenis penalaran lain yang menyimpang.
+            if not any(marker in folded for marker in comparison_markers):
+                continue
             if "abduktif" in tokens:
                 continue
 
         intent_score = sum(
-            weight * len(re.findall(pattern, sentence.casefold()))
+            weight * len(re.findall(pattern, folded))
             for pattern, weight in intent_patterns
         )
 
@@ -182,8 +197,28 @@ def select_relevant_sentences(
     if not candidates:
         return ""
 
-    evidence = [item for item in candidates if item["intent_score"] > 0]
-    if evidence:
+    evidence = [
+        item for item in candidates
+        if item["intent_score"] > 0
+    ]
+
+    # Intent ini wajib memiliki bukti yang sesuai.
+    strict_intents = {"reason", "comparison", "example"}
+
+    if intent in strict_intents:
+        if not evidence:
+            return ""
+
+        if intent == "reason":
+            evidence = [
+                item for item in evidence
+                if item["intent_score"] >= 5
+            ]
+            if not evidence:
+                return ""
+
+        candidates = evidence
+    elif evidence:
         candidates = evidence
 
     candidates.sort(
@@ -196,7 +231,10 @@ def select_relevant_sentences(
     )
 
     selected_limit = min(limit, limits.get(intent, limit))
-    selected = sorted(candidates[:selected_limit], key=lambda item: item["index"])
+    selected = sorted(
+        candidates[:selected_limit],
+        key=lambda item: item["index"],
+    )
 
     output = []
     total = 0
@@ -359,11 +397,10 @@ def ask(question):
         print('Gunakan: python ai.py --learn "topik"')
         return
 
-    print("\\n[SundAI] Hasil pengetahuan lokal:\\n".replace("\\n", "\n"))
+    # Siapkan cuplikan terlebih dahulu dan buang sumber tanpa bukti.
+    relevant_results = []
 
     for article in results:
-        print(f"SUMBER: {article['title']}")
-        print(f"URL: {article['url']}")
         passage = select_relevant_sentences(
             article["content"],
             article_topic,
@@ -371,7 +408,20 @@ def ask(question):
             max_chars=1000,
             intent=intent,
         )
-        print(passage or "[Tidak ditemukan kalimat relevan.]")
+
+        if passage:
+            relevant_results.append((article, passage))
+
+    if not relevant_results:
+        print("[UNKNOWN] Sumber ditemukan, tetapi belum ada cuplikan yang relevan.")
+        return
+
+    print("\\n[SundAI] Hasil pengetahuan lokal:\\n".replace("\\n", "\n"))
+
+    for article, passage in relevant_results:
+        print(f"SUMBER: {article['title']}")
+        print(f"URL: {article['url']}")
+        print(passage)
         print("-" * 45)
 
 

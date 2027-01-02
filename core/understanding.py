@@ -346,6 +346,14 @@ QUESTION_INTENTS = (
     ("method", (
         r"\b(bagaimana cara|cara melakukan|langkah|tahapan|prosedur|metode|tips)\b",
     )),
+    ("list", (
+        r"\bciri(?:-ciri)?\b",
+        r"\bkategori\b",
+        r"\bjenis(?:-jenis)?\b",
+        r"\bmacam(?:-macam)?\b",
+        r"\bunsur(?:-unsur)?\b",
+        r"\bkomponen\b",
+    )),
     ("function", (
         r"\b(kegunaan|fungsi|manfaat|tujuan|peran)\b",
     )),
@@ -353,7 +361,7 @@ QUESTION_INTENTS = (
         r"\b(mengapa|kenapa|alasan|penyebab|apa sebab)\b",
     )),
     ("definition", (
-        r"\b(apa itu|apakah yang dimaksud|apa yang dimaksud|definisi|pengertian)\b",
+        r"\b(apa arti|apa makna|apa itu|apakah yang dimaksud|apa yang dimaksud|definisi|pengertian)\b",
     )),
     ("explanation", (
         r"\b(jelaskan|terangkan|uraikan|paparkan)\b",
@@ -393,14 +401,28 @@ def extract_question_topic(question):
     value = re.sub(r"[?!.,:;]+", " ", value)
     value = re.sub(r"\s+", " ", value).strip()
 
-    # Frasa awalan diurutkan dari yang paling spesifik.
     prefixes = (
         "apa yang dimaksud dengan ",
         "apa yang dimaksud ",
-        "bagaimana langkah langkah ",
         "bagaimana langkah-langkah ",
+        "bagaimana langkah langkah ",
         "bagaimana cara ",
         "apa perbedaan ",
+        "apa arti ",
+        "apa makna ",
+        "apa pengertian ",
+        "apa definisi ",
+        "apa ciri-ciri ",
+        "apa ciri ciri ",
+        "apa karakteristik ",
+        "apa kategori ",
+        "apa jenis-jenis ",
+        "apa jenis jenis ",
+        "apa jenis ",
+        "apa macam-macam ",
+        "apa macam macam ",
+        "apa unsur-unsur ",
+        "apa komponen ",
         "apa kegunaan ",
         "apa manfaat ",
         "apa fungsi ",
@@ -438,18 +460,18 @@ def extract_question_topic(question):
         "prosedur ",
     )
 
-    for prefix in prefixes:
-        if value.startswith(prefix):
-            value = value[len(prefix):].strip()
+    for _ in range(2):
+        matched = False
+        for prefix in prefixes:
+            if value.startswith(prefix):
+                value = value[len(prefix):].strip()
+                matched = True
+                break
+        if not matched:
             break
 
-    # Hilangkan kata penghubung yang tidak membawa topik.
     value = re.sub(r"\b(?:dan|atau)\b", " ", value)
-
-    # Kata "penting" pada pertanyaan alasan merupakan bingkai
-    # pertanyaan, bukan inti topik.
     value = re.sub(r"\bpenting\b$", "", value).strip()
-
     value = re.sub(r"\s+", " ", value)
     value = re.sub(r"^[\"'`]+|[\"'`]+$", "", value)
 
