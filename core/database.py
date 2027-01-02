@@ -778,6 +778,85 @@ def save_extracted_concepts(
     }
 
 
+
+def review_concept_evidence(evidence_id, decision):
+    """
+    Menyetujui atau menolak satu bukti konsep secara eksplisit.
+
+    Keputusan yang diizinkan: verified atau rejected.
+    Bukti hanya dapat ditinjau jika statusnya candidate/reviewed.
+    Persetujuan mensyaratkan kutipan ditemukan dalam dokumen sumber.
+    """
+    if (
+        not isinstance(evidence_id, int)
+        or isinstance(evidence_id, bool)
+        or evidence_id < 1
+    ):
+        raise ValueError("evidence_id harus berupa integer positif.")
+
+    if not isinstance(decision, str):
+        raise TypeError("decision harus berupa string.")
+
+    decision = decision.strip().casefold()
+
+    if decision not in {"verified", "rejected"}:
+        raise ValueError(
+            "decision hanya boleh 'verified' atau 'rejected'."
+        )
+
+    with connect() as db:
+        row = db.execute("""
+            SELECT
+                e.id,
+                e.status,
+                e.evidence_text,
+                d.content
+            FROM concept_evidence e
+            JOIN knowledge_documents d
+                ON d.id = e.document_id
+            WHERE e.id = ?
+        """, (evidence_id,)).fetchone()
+
+        if row is None:
+            raise ValueError(
+                f"Bukti tidak ditemukan: {evidence_id}"
+            )
+
+        previous_status = row["status"]
+
+        if previous_status not in {"candidate", "reviewed"}:
+            raise ValueError(
+                "Bukti tidak dapat ditinjau dari status "
+                f"'{previous_status}'."
+            )
+
+        if decision == "verified":
+            quote = re.sub(
+                r"\\s+", " ", row["evidence_text"]
+            ).strip().casefold()
+
+            document = re.sub(
+                r"\\s+", " ", row["content"] or ""
+            ).strip().casefold()
+
+            if not quote or quote not in document:
+                raise ValueError(
+                    "Bukti tidak cocok dengan isi dokumen sumber."
+                )
+
+        db.execute("""
+            UPDATE concept_evidence
+            SET status = ?
+            WHERE id = ?
+        """, (decision, evidence_id))
+
+        return {
+            "evidence_id": evidence_id,
+            "previous_status": previous_status,
+            "status": decision,
+        }
+
+
 def save_concept_relation(
     source_concept_id,
     target_concept_id,
