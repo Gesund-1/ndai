@@ -68,6 +68,99 @@ def select_relevant_sentences(
     if not topic_tokens:
         return ""
 
+    # Perbandingan: ambil definisi dari subbagian kedua konsep.
+    if intent == "comparison":
+        lines = (content or "").splitlines()
+        sections = []
+        current_heading = None
+
+        for line in lines:
+            heading = re.match(
+                r"^\s*={2,}\s*(.*?)\s*={2,}\s*$",
+                line,
+            )
+
+            if heading:
+                current_heading = heading.group(1).strip()
+                continue
+
+            if current_heading and line.strip():
+                sections.append((current_heading, line.strip()))
+                current_heading = None
+
+        comparison_terms = topic_tokens - {"dalam", "himpunan"}
+        selected_sections = []
+        found_terms = set()
+
+        for heading, definition in sections:
+            heading_tokens = set(_search_tokens(heading))
+            matched_terms = heading_tokens & comparison_terms
+
+            if matched_terms:
+                selected_sections.append(
+                    f"{heading}: {definition}"
+                )
+                found_terms.update(matched_terms)
+
+        if (
+            comparison_terms
+            and comparison_terms.issubset(found_terms)
+            and len(selected_sections) >= 2
+        ):
+            output = []
+            total = 0
+
+            for item in selected_sections:
+                added = len(item) + (1 if output else 0)
+                if total + added > max_chars:
+                    continue
+                output.append(item)
+                total += added
+
+            if output:
+                return "\n".join(output)
+
+    # Daftar: pertahankan butir bernomor dalam bagian karakteristik/ciri.
+    if intent == "list":
+        lines = (content or "").splitlines()
+        in_characteristics = False
+        numbered_items = []
+
+        for line in lines:
+            heading = re.match(
+                r"^\s*={2,}\s*(.*?)\s*={2,}\s*$",
+                line,
+            )
+
+            if heading:
+                heading_text = heading.group(1).casefold()
+                in_characteristics = (
+                    "karakteristik" in heading_text
+                    or "ciri" in heading_text
+                )
+                continue
+
+            if not in_characteristics:
+                continue
+
+            item = line.strip()
+            if re.match(r"^\d+[.)]\s+\S", item):
+                numbered_items.append(item)
+
+        if numbered_items:
+            output = []
+            total = 0
+
+            for item in numbered_items:
+                added = len(item) + (1 if output else 0)
+                if total + added > max_chars:
+                    continue
+                output.append(item)
+                total += added
+
+            if output:
+                return "\n".join(output)
+
     patterns = {
         "function": (
             (r"\bfungsi\b", 5),
@@ -342,8 +435,12 @@ def ask(question):
                 item[2] for item in ranked_candidates[:3]
             ]
 
+    # Perbandingan dan daftar menggunakan sumber utama saja.
+    if intent in ("comparison", "list"):
+        results = results[:1]
+
     # Perluasan hasil hanya melalui relasi konsep terverifikasi.
-    if len(results) < 3:
+    if intent not in ("comparison", "list") and len(results) < 3:
         concept_results = search_concepts(topic, limit=10)
         exact_matches = [
             item for item in concept_results
